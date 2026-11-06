@@ -17,12 +17,13 @@
 // lane as soon as they happen, the board (with tech and Arcade training), their own shop and Arcade stock and the match
 // events. Crowded lanes stream at a lower rate. A frame is a delta against what that player already has, so a player who
 // misses one asks for a full one.
-import { Match, STEP, TPS, PREP_TIME, PREP_MAX } from '../match.js?v=3947ef6d39d3';
-import { Bot } from '../bot.js?v=3947ef6d39d3';
-import { LTW_COLORS, LTW_RULES } from '../data/ltw.js?v=3947ef6d39d3';
-import * as P from './protocol.js?v=3947ef6d39d3';
-import * as CFG from './config.js?v=3947ef6d39d3';
-import { NONCE_RE } from './auth.js?v=3947ef6d39d3';
+import { Match, STEP, TPS, PREP_TIME, PREP_MAX } from '../match.js?v=fe51ba6c9e09';
+import { Bot } from '../bot.js?v=fe51ba6c9e09';
+import { LTW_COLORS, LTW_RULES } from '../data/ltw.js?v=fe51ba6c9e09';
+import { isMapId, mapPlayers, MAP_NAMES } from '../maps.js?v=fe51ba6c9e09';
+import * as P from './protocol.js?v=fe51ba6c9e09';
+import * as CFG from './config.js?v=fe51ba6c9e09';
+import { NONCE_RE } from './auth.js?v=fe51ba6c9e09';
 
 const { C, H, F, LB, CM, CF, EV } = P;
 export const LOCAL = 'local';
@@ -64,8 +65,9 @@ export class HostCore {
     this.seats = [];
     for (let s = 1; s <= seats; s++) this.seats[s] = { slot: s, kind: 'open', name: '', difficulty: 'normal', ready: false, peer: null, token: null, connected: false, dropAt: 0 };
     Object.assign(this.seats[1], { kind: 'human', name: P.cleanName(hostName) || 'Host', ready: true });
-    // lobby options, passed to the Match: extra ('-onextra' works), prep (seconds of build phase)
-    this.options = { extra: LTW_RULES.extra, prep: PREP_TIME };
+    // lobby options, passed to the Match: extra ('-onextra' works), prep (seconds of build phase), map (the layout id:
+    // 'ltw', 'gemtd' or 'ttw', docs/SPEC-ltw.md Map layouts)
+    this.options = { extra: LTW_RULES.extra, prep: PREP_TIME, map: 'ltw' };
     this.match = null; this.bots = []; this.t0 = null; this.done = 0;
     this.lanes = {};                     // per lane: event log, tower versions
     this.mlog = []; this.mseq = 0;       // match events
@@ -230,7 +232,7 @@ export class HostCore {
     }, (e) => { p.greeting = false; this.log('could not sign an answer: ' + (e && e.message || e)); });
   }
   lobbyState() {
-    return { room: this.room, phase: this.phase, options: { ...this.options }, seats: this.seats.filter(Boolean).map(s => ({ slot: s.slot, kind: s.kind,
+    return { room: this.room, phase: this.phase, options: { ...this.options }, maxPlayers: mapPlayers(this.options.map), seats: this.seats.filter(Boolean).map(s => ({ slot: s.slot, kind: s.kind,
       name: s.kind === 'open' || s.kind === 'closed' ? '' : s.name, difficulty: s.kind === 'bot' ? s.difficulty : null,
       ready: s.kind === 'bot' || s.slot === 1 || s.ready, connected: s.kind === 'bot' || s.connected, color: LTW_COLORS[s.slot] })) };
   }
@@ -277,13 +279,15 @@ export class HostCore {
     if (kind === 'bot') { seat.difficulty = DIFFS.includes(difficulty) ? difficulty : 'normal'; seat.name = botName(seat.difficulty); }
     this.lobbyChanged();
   }
-  // Each option is optional: extra a boolean, prep whole seconds from 0 to PREP_MAX (no lobby screen offers it yet).
-  setOptions({ extra, prep }) {
+  // Each option is optional: extra a boolean, prep whole seconds from 0 to PREP_MAX (no lobby screen offers it yet), map
+  // a map id (src/maps.js MAP_IDS; seats past its player count must be emptied before the start).
+  setOptions({ extra, prep, map }) {
     if (this.phase !== 'lobby') return;
-    const okExtra = typeof extra === 'boolean', okPrep = P.isInt(prep, 0, PREP_MAX);
-    if (!okExtra && !okPrep) return;
+    const okExtra = typeof extra === 'boolean', okPrep = P.isInt(prep, 0, PREP_MAX), okMap = isMapId(map);
+    if (!okExtra && !okPrep && !okMap) return;
     if (okExtra) this.options.extra = extra;
     if (okPrep) this.options.prep = prep;
+    if (okMap) this.options.map = map;
     this.lobbyChanged();
   }
   kickSlot(slot) {
@@ -361,6 +365,8 @@ export class HostCore {
     const seats = this.seats.filter(s => s && (s.kind === 'human' || s.kind === 'bot'));
     const fail = (message) => { const p = this.peers.get(LOCAL); if (p) this.json(p.id, H.ERROR, { message }); };
     if (seats.length < 2) return fail('You need at least two players. Open a seat for a friend or add a computer.');
+    const room = mapPlayers(this.options.map);
+    if (seats.some(s => s.slot > room)) return fail(`${MAP_NAMES[this.options.map]} has room for ${room} players. Empty the seats after ${room}.`);
     const waiting = seats.filter(s => s.kind === 'human' && (!s.connected || (!s.ready && s.slot !== 1)));
     if (waiting.length) return fail('Waiting for ' + waiting.map(s => s.name).join(', ') + ' to be ' + (waiting.some(s => !s.connected) ? 'connected and ' : '') + 'ready.');
     const slots = seats.map(s => ({ slot: s.slot, name: s.name, kind: s.kind, difficulty: s.kind === 'bot' ? s.difficulty : null }));
@@ -376,7 +382,8 @@ export class HostCore {
   startStream(p, rejoin) {
     const m = this.match, slot = p.seat;
     const players = m.ring.map(s => { const q = m.players[s]; return { slot: s, name: q.name, color: q.color, kind: q.kind, difficulty: q.difficulty }; });
-    this.json(p.id, H.START, { you: slot, ring: m.ring, players, seed: m.seed, options: { ...m.options }, rejoin });
+    const layouts = Object.fromEntries(m.ring.map(s => [s, m.layouts[s].id]));
+    this.json(p.id, H.START, { you: slot, ring: m.ring, players, seed: m.seed, options: { ...m.options }, layouts, rejoin });
     const lanes = {};
     for (const s of m.ring) lanes[s] = { ...laneState(), ev: this.lanes[s].seq };
     p.stream = { slot, watch: m.players[slot] ? slot : m.ring[0], seq: 0, full: true, lastFull: -1e9, lanes, board: {}, tech: {},
@@ -808,6 +815,7 @@ function creepFlags(c, now, lane) {
   if (c.dmgBonus > 0) f |= CF.DMG;
   if (c.regenBonus > 0) f |= CF.REGEN;
   if (c.regenPct > 0) f |= CF.RPCT;
+  if (c.leg > 0) f += Math.min(15, c.leg) << P.CF_LEG_SHIFT;
   return f;
 }
 function has(sorted, id) {   // binary search in an ascending id list

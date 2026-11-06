@@ -4,10 +4,10 @@
 // src/assets.js towerStrip) on every shot and six of them an idle loop, and the effect sheets (src/sheets.js, src/fx.js,
 // docs/FX-v2.md) lay frost, poison, fire and stun over creeps and aura rings under towers and creeps. Nothing is
 // mirrored: the light and the cast shadows are baked per facing.
-import { COLS, ROWS, SIN, COS, TOP, SCREEN_W, SCREEN_H, buildable, TILE } from './level.js?v=3947ef6d39d3';
-import { art, tintedFrame, towerStrip } from './assets.js?v=3947ef6d39d3';
-import { pixelRatio, canvasScale, LIGHT } from './device.js?v=3947ef6d39d3';
-import { setEffects, sheet, drawFrame, loopFrame } from './sheets.js?v=3947ef6d39d3';
+import { COLS, ROWS, SIN, COS, TOP, SCREEN_W, SCREEN_H, buildable, TILE } from './level.js?v=fe51ba6c9e09';
+import { art, tintedFrame, towerStrip } from './assets.js?v=fe51ba6c9e09';
+import { pixelRatio, canvasScale, LIGHT } from './device.js?v=fe51ba6c9e09';
+import { setEffects, sheet, drawFrame, loopFrame } from './sheets.js?v=fe51ba6c9e09';
 
 export const P = 48;                 // logical px per tile
 export const K = P / 96;             // sprites are rendered at 96 px per tile

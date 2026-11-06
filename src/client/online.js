@@ -3,14 +3,16 @@
 // (seats, the -onextra option, chat, Ready and Start) and what follows a lost connection: rejoining (the seat is kept
 // for 60 seconds) and clear screens for a host who left, a kick, a full or already started game. The match itself is
 // LtwMode.attach(session, { online }) with the online differences (src/client/ltw.js). The netcode (src/net/session.js)
-// is loaded the first time vs Players is used, so Classic Defense and vs Computer never load it. The map is Line Tower
-// Wars, the one map online: the join screen and the lobby show its picture to the host and to every joiner.
+// is loaded the first time vs Players is used, so Classic Defense and vs Computer never load it. The map is one of the
+// Line Tower Wars maps (the lane map, Tropical Tower Wars or Gem TD): the host picks it on the map picker, and the lobby
+// carries it (lobby.options.map, set with lobby.setOptions({ map })); the lobby has only the map's seats. The invite link
+// names it too (&map=..., which the netcode ignores), so the join screen shows it before the lobby answers.
 // Every name and chat line comes from other players: it is escaped before it goes into the page.
-import { screen, hideScreen, mapPicture, bindPictures } from './screens.js?v=3947ef6d39d3';
-import { MAP } from './maps.js?v=3947ef6d39d3';
-import { PLAYER_HEX, PLAYER_TEXT, DIFFICULTIES, DIFF_NAME, esc } from './common.js?v=3947ef6d39d3';
-import { LTW_COLORS, LTW_RULES } from '../data/ltw.js?v=3947ef6d39d3';
-import { clickWord } from './touch.js?v=3947ef6d39d3';
+import { screen, hideScreen, mapPicture, bindPictures } from './screens.js?v=fe51ba6c9e09';
+import { MAP, mapOf } from './maps.js?v=fe51ba6c9e09';
+import { PLAYER_HEX, PLAYER_TEXT, DIFFICULTIES, DIFF_NAME, esc } from './common.js?v=fe51ba6c9e09';
+import { LTW_COLORS, LTW_RULES } from '../data/ltw.js?v=fe51ba6c9e09';
+import { clickWord } from './touch.js?v=fe51ba6c9e09';
 
 const $ = (id) => document.getElementById(id);
 const NAME_KEY = 'lejdaeron.name';
@@ -18,10 +20,9 @@ const MAX_LOG = 60;          // lobby chat lines kept
 const KICK_ARM = 3000;       // ms a Kick button waits for its second click
 const GRACE = LTW_RULES.reconnectGrace;
 const REJOIN_WAIT = 15;      // seconds a rejoin after a lost connection looks for the host (it answers at once if it is there)
-const MAP_ONLINE = MAP.ltw;   // the lobby carries no map: vs Players has the one
 const TRY_OTHER_NETWORK = 'Some school, office and mobile networks block direct connections between browsers. If it keeps failing, try another network (a phone hotspot works).';
 let net = null;
-const loadNet = async () => (net ||= await import('../net/session.js?v=3947ef6d39d3'));
+const loadNet = async () => (net ||= await import('../net/session.js?v=fe51ba6c9e09'));
 
 export class Online {
   // ltw: the LtwMode; menu(): back to the map picker; enterGame(): main's mode switch before the game screen takes over;
@@ -31,6 +32,7 @@ export class Online {
     this.lobby = null; this.invite = null; this.pending = null;
     this.attempt = null;      // the host or join that is running: { poll, abort }; Back drops it, and a later one may start
     this.seatSig = new Map(); this.prevSeats = null; this.kickArmed = null;
+    this.map = 'ltw';         // the map of the vs Players menu (what a hosted lobby is set to)
     window.addEventListener('hashchange', () => this.hashChanged());
   }
   inGame() { return this.ltw.active && !!this.ltw.online; }
@@ -38,7 +40,7 @@ export class Online {
   saveName(v) { try { localStorage.setItem(NAME_KEY, v); } catch { /* not kept */ } }
   // the invite in the address bar stays while a joiner is in that room (a reload rejoins); replaceState fires no
   // hashchange, so the page never reacts to its own changes
-  setHash(inv) { history.replaceState(null, '', location.pathname + location.search + (inv ? `#room=${inv.room}${inv.key ? '&key=' + inv.key : ''}` : '')); }
+  setHash(inv) { history.replaceState(null, '', location.pathname + location.search + (inv ? `#room=${inv.room}${inv.key ? '&key=' + inv.key : ''}${mapTag(inv.map)}` : '')); }
   hasInvite() { return /room=/i.test(location.hash); }
 
   // ---------------------------------------------------------------- entry points
@@ -70,16 +72,19 @@ export class Online {
   }
   async parse(text) {
     const n = await loadNet(), inv = n.parseInvite(text);
-    return inv ? { ...inv, link: n.inviteLink(inv.room, location, inv.key) } : null;
+    if (!inv) return null;
+    const m = String(text).match(/[#&?]map=([a-z]+)/i), map = m && MAP[m[1].toLowerCase()] ? mapOf(m[1].toLowerCase()).id : null;
+    return { ...inv, map, link: n.inviteLink(inv.room, location, inv.key) + mapTag(map) };
   }
 
   // ---------------------------------------------------------------- the vs Players menu
-  // back: where Back (and Esc) go: Line Tower Wars' screen (the map picker by default)
-  menu({ back = this.toMenu } = {}) {
+  // back: where Back (and Esc) go: the map's screen (the map picker by default); map: the map a hosted game is on
+  menu({ back = this.toMenu, map = 'ltw' } = {}) {
     const leave = () => { this.cancel(); back(); };
+    this.map = mapOf(map).id;
     this.setHash(null);
     screen({
-      title: 'vs Players', sub: 'Line Tower Wars online', wide: true, back: leave,
+      title: 'vs Players', sub: `${mapOf(this.map).name} online`, wide: true, back: leave,
       body: `<div class="on-wrap">
           <label class="on-field"><span>Your name</span><input id="on-name" maxlength="16" autocomplete="nickname" spellcheck="false" placeholder="Player"></label>
           <div class="on-cards">
@@ -133,10 +138,12 @@ export class Online {
     this.status('<i class="spin"></i>Opening a room…');
     try {
       const n = await loadNet();
+      const map = this.map;
       const lobby = await n.hostLobby({ name: this.name() || 'Host' });
       if (this.attempt !== attempt) return lobby.leave();   // Back was pressed meanwhile
       this.attempt = null;
-      this.enter(lobby, { room: lobby.room, key: lobby.key, link: lobby.link });
+      if (map !== 'ltw' && lobbyMap(lobby) !== map && lobby.setOptions) lobby.setOptions({ map });
+      this.enter(lobby, { room: lobby.room, key: lobby.key, map, link: lobby.link + mapTag(map) });
     } catch (e) {
       if (this.attempt !== attempt) return;
       this.attempt = null;
@@ -153,9 +160,9 @@ export class Online {
     screen({
       title: again ? 'Rejoin game' : 'Join game', sub: `Room ${inv.room}`, wide: true, back,
       body: `<div class="on-wrap narrow">
-          ${mapRow()}
+          ${mapRow(mapOf(inv.map))}
           <label class="on-field"><span>Your name</span><input id="on-name" maxlength="16" autocomplete="nickname" spellcheck="false" placeholder="Player"></label>
-          <p class="on-note">${again ? `Your seat is kept for ${GRACE} seconds after the connection dropped.` : 'You were invited to a game of Line Tower Wars. The host picks the seats and starts the game; press Ready in the lobby when you are.'}</p>
+          <p class="on-note">${again ? `Your seat is kept for ${GRACE} seconds after the connection dropped.` : `You were invited to a game of ${mapOf(inv.map).name}. The host picks the seats and starts the game; press Ready in the lobby when you are.`}</p>
           <p class="on-status" id="on-status"></p>
         </div>
         <div class="ov-actions"><button class="wc-btn small" id="on-back">Back</button></div>`,
@@ -256,12 +263,13 @@ export class Online {
   }
   lobbyScreen() {
     const l = this.lobby, inv = this.invite;
+    this.shownMap = null;
     screen({
-      title: 'Lobby', sub: `Line Tower Wars · Room ${l.room}`, wide: true,
+      title: 'Lobby', sub: `${mapOf(lobbyMap(l)).name} · Room ${l.room}`, wide: true,
       body: `<div class="lobby">
           <div class="lb-seats" id="lb-seats"></div>
           <div class="lb-side">
-            ${mapRow()}
+            <div id="lb-map">${mapRow(mapOf(lobbyMap(l)))}</div>
             <div class="lb-invite">
               <span class="lb-label">Invite link</span>
               <div class="lb-linkrow"><input id="lb-link" class="on-input" readonly value="${esc(inv.link || l.link)}"><button class="lb-btn" id="lb-copy">Copy</button></div>
@@ -301,9 +309,21 @@ export class Online {
     const l = this.lobby;
     if (!l || !$('lb-seats')) return;
     if (force) this.seatSig.clear();
-    this.seatChanges(l.seats);
+    // the map (the host may change it while the lobby is open): its picture, the title, the link, and its seats only
+    const map = mapOf(lobbyMap(l)), seats = mapSeats(l);
+    // the host closes the seats past the map's players (the netcode refuses to start with one filled, and a joiner must
+    // not land in one)
+    if (l.isHost) for (const s of l.seats) if (s.slot > (map.maxPlayers || 8) && s.kind !== 'closed' && s.kind !== 'human') l.setSeat(s.slot, { kind: 'closed' });
+    if (this.shownMap !== map.id) {
+      this.shownMap = map.id;
+      $('lb-map').innerHTML = mapRow(map); bindPictures($('lb-map'));
+      document.querySelector('.ov-box .ov-sub').textContent = `${map.name} · Room ${l.room}`;
+      if (this.invite) { this.invite.map = map.id; this.invite.link = this.invite.link.replace(/&map=[a-z]+/i, '') + mapTag(map.id); $('lb-link').value = this.invite.link; if (!l.isHost) this.setHash(this.invite); }
+    }
+    this.seatChanges(seats);
     const root = $('lb-seats');
-    for (const s of l.seats) {
+    for (const r of [...root.children]) if (!seats.some(s => s.slot === +r.dataset.slot)) { r.remove(); this.seatSig.delete(+r.dataset.slot); }
+    for (const s of seats) {
       const sig = JSON.stringify([s.kind, s.name, s.difficulty, s.ready, s.connected, s.me, l.isHost, this.kickArmed === s.slot]);
       if (this.seatSig.get(s.slot) === sig) continue;
       this.seatSig.set(s.slot, sig);
@@ -334,7 +354,7 @@ export class Online {
     // start / ready
     const b = $('ov-btn'), mine = l.seats.find(s => s.me);
     if (l.isHost) {
-      const why = startWhy(l.seats);
+      const why = startWhy(seats);
       b.disabled = !!why;
       this.status(why ? esc(why) : 'Everyone is ready. Start the game when you like.', why ? '' : 'good');
     } else if (mine) {
@@ -408,7 +428,7 @@ export class Online {
     if (mine) this.lobby.setReady(!mine.ready);
   }
   start() {
-    const why = startWhy(this.lobby.seats);
+    const why = startWhy(mapSeats(this.lobby));
     if (why) return this.status(esc(why), 'bad');
     $('ov-btn').disabled = true;
     this.status('<i class="spin"></i>Starting…');
@@ -480,8 +500,14 @@ export class Online {
   }
 }
 
+// The lobby's map ('ltw' until the host's lobby says another), and the seats it has (a map layout has fewer).
+const lobbyMap = (l) => mapOf(l && l.options && l.options.map).id;
+const mapSeats = (l) => { const n = mapOf(lobbyMap(l)).maxPlayers || 8; return l.seats.filter(s => s.slot <= n); };
+// The map's part of an invite link: nothing for the lane map (links as before), else &map=<id>.
+const mapTag = (map) => (map && map !== 'ltw' ? `&map=${map}` : '');
+
 // The game's map on the join screen and in the lobby: its picture, its name and how many play it.
-function mapRow(m = MAP_ONLINE) {
+function mapRow(m = MAP.ltw) {
   return `<div class="lb-map">${mapPicture(m, 'thumb')}<span class="lb-mapinfo"><span class="lb-label">Map</span><b>${m.name}</b><em>${m.players}</em></span></div>`;
 }
 

@@ -5,22 +5,22 @@
 // Classic's camera starts on the whole map (on a touch screen: the map filling the stage, from its west end); the wheel,
 // the + and - buttons and a pinch zoom it up to about 2.5 times closer, and a right or middle drag, the arrow keys or a
 // finger pan it, anywhere on the stage (also on the bands beside a map zoomed out).
-import { Game, TOWERS, LEVELS } from './game.js?v=3947ef6d39d3';
-import { buildable } from './level.js?v=3947ef6d39d3';
-import { loadAssets } from './assets.js?v=3947ef6d39d3';
-import { Renderer, W, H, P } from './render.js?v=3947ef6d39d3';
-import { FX } from './fx.js?v=3947ef6d39d3';
-import { UI } from './ui.js?v=3947ef6d39d3';
-import { SIN, TOP } from './level.js?v=3947ef6d39d3';
-import { LtwMode } from './client/ltw.js?v=3947ef6d39d3';
-import { Online } from './client/online.js?v=3947ef6d39d3';
-import { Camera } from './client/camera.js?v=3947ef6d39d3';
-import { Gestures, isTouch, lastInput, phone, touchFirst } from './client/touch.js?v=3947ef6d39d3';
-import { screen, hideScreen, screenShown, mapPicker, mapScreen, mapPicture, bindPictures, setupScreen, settingsLine, bindSettings } from './client/screens.js?v=3947ef6d39d3';
-import { MAP } from './client/maps.js?v=3947ef6d39d3';
-import { startApp } from './client/app.js?v=3947ef6d39d3';
-import { frameDue } from './device.js?v=3947ef6d39d3';
-import { art } from './assets.js?v=3947ef6d39d3';
+import { Game, TOWERS, LEVELS } from './game.js?v=fe51ba6c9e09';
+import { buildable } from './level.js?v=fe51ba6c9e09';
+import { loadAssets } from './assets.js?v=fe51ba6c9e09';
+import { Renderer, W, H, P } from './render.js?v=fe51ba6c9e09';
+import { FX } from './fx.js?v=fe51ba6c9e09';
+import { UI } from './ui.js?v=fe51ba6c9e09';
+import { SIN, TOP } from './level.js?v=fe51ba6c9e09';
+import { LtwMode } from './client/ltw.js?v=fe51ba6c9e09';
+import { Online } from './client/online.js?v=fe51ba6c9e09';
+import { Camera } from './client/camera.js?v=fe51ba6c9e09';
+import { Gestures, isTouch, lastInput, phone, touchFirst } from './client/touch.js?v=fe51ba6c9e09';
+import { screen, hideScreen, screenShown, mapPicker, mapScreen, mapPicture, bindPictures, setupScreen, settingsLine, bindSettings } from './client/screens.js?v=fe51ba6c9e09';
+import { MAP } from './client/maps.js?v=fe51ba6c9e09';
+import { startApp } from './client/app.js?v=fe51ba6c9e09';
+import { frameDue } from './device.js?v=fe51ba6c9e09';
+import { art } from './assets.js?v=fe51ba6c9e09';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('view'), stage = $('stage');
@@ -364,8 +364,12 @@ function toMenu() {
 }
 // The map picker, and what each map leads to: the Classic map's intro (Classic Defense), Line Tower Wars' screen with
 // vs Computer and vs Players. Every Back goes one screen back, to the picker in the end.
-function mapMenu() { mapPicker({ pick: (m) => ({ classic: classicIntro, ltw: ltwScreen })[m.id]() }); }
-function ltwScreen() { mapScreen(MAP.ltw, { run: { computer: computerSetup, players: () => online.menu({ back: ltwScreen }) }, back: mapMenu }); }
+// Tropical Tower Wars and Gem TD are map layouts of Line Tower Wars: their screens offer the same two ways to play.
+function mapMenu() { mapPicker({ pick: (m) => (m.id === 'classic' ? classicIntro() : ltwScreen(m)) }); }
+function ltwScreen(m = MAP.ltw) {
+  const again = () => ltwScreen(m);
+  mapScreen(m, { run: { computer: () => computerSetup(m), players: () => online.menu({ back: again, map: m.id }) }, back: mapMenu });
+}
 function classicIntro() {
   screen({ title: 'Classic Defense', sub: MAP.classic.name, wide: true, cls: 'map-box', back: mapMenu,
     body: `<div class="map-ways">${mapPicture(MAP.classic, 'big')}<div class="map-side">${CLASSIC_INTRO}</div></div>`
@@ -382,10 +386,11 @@ function beginClassic() {
 }
 // Line Tower Wars takes the canvas; Classic's ground layer is made again when the menu comes back.
 function enterLtw() { mode = 'ltw'; renderer.static = null; }
-function computerSetup() {
+function computerSetup(m = MAP.ltw) {
   setupScreen({
+    map: m,
     start: (setup) => { enterLtw(); ltw.start(setup); },
-    back: ltwScreen,
+    back: () => ltwScreen(m),
   });
 }
 

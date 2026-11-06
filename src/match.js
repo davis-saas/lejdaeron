@@ -25,9 +25,14 @@
 // warnings, victory checks, leaver sweeps, '-onextra') count from the end of the phase: m.playTime is the map's clock
 // (negative during the phase), m.prepLeft the seconds the phase has left. m.time and m.ticks keep counting from the first
 // tick (lanes, bots, events). The phase ends with a 'play' match event.
-import { Lane, addGold, addLumber, requiresText, techUnlocks } from './lane.js?v=3947ef6d39d3';
-import { LTW_RULES, LTW_UNITS, LTW_SHOPS, LTW_CREEP_FIX, LTW_COLORS, LTW_MESSAGES, LTW_TECH, LTW_TECH_ORDER, LTW_ARCADE, LTW_CHAT } from './data/ltw.js?v=3947ef6d39d3';
-import { mulberry32 } from './rng.js?v=3947ef6d39d3';
+//
+// Map layouts (docs/SPEC-ltw.md): new Match({ map: 'ltw' | 'gemtd' | 'ttw', ... }) (or options.map) plays the same rules on
+// the lane map (the default), Gem TD's fields (up to 8 players) or Tropical Tower Wars' areas (up to 6): slot S defends
+// area S of the map (match.layouts[S], lanes[S].layout). A slot past the map's areas throws.
+import { Lane, addGold, addLumber, requiresText, techUnlocks } from './lane.js?v=fe51ba6c9e09';
+import { LTW_RULES, LTW_UNITS, LTW_SHOPS, LTW_CREEP_FIX, LTW_COLORS, LTW_MESSAGES, LTW_TECH, LTW_TECH_ORDER, LTW_ARCADE, LTW_CHAT } from './data/ltw.js?v=fe51ba6c9e09';
+import { mulberry32 } from './rng.js?v=fe51ba6c9e09';
+import { isMapId, layoutFor, mapPlayers, MAP_NAMES } from './maps.js?v=fe51ba6c9e09';
 
 export const TPS = 60;                 // fixed ticks per second
 export const STEP = 1 / TPS;
@@ -45,11 +50,16 @@ export const prepWhy = (left) => `The shrines open in ${waitText(left)}.`;
 export const prepArcadeWhy = (left) => `The Arcade opens in ${waitText(left)}.`;
 
 export class Match {
-  constructor({ slots = [], seed = 1, rng = null, options = {} } = {}) {
+  constructor({ slots = [], seed = 1, rng = null, options = {}, map = undefined } = {}) {
     this.seed = seed;
-    // Lobby options: extra (default true, like the map): whether '-onextra' works; prep: seconds of build phase.
+    // Lobby options: extra (default true, like the map): whether '-onextra' works; prep: seconds of build phase; map: the
+    // layout id (the `map` argument wins over options.map).
     const prep = options && typeof options.prep === 'number' && options.prep >= 0 && options.prep <= PREP_MAX ? options.prep : PREP_TIME;
-    this.options = { extra: (options && typeof options.extra === 'boolean') ? options.extra : LTW_RULES.extra, prep };
+    const mapId = map ?? (options && options.map) ?? 'ltw';
+    if (!isMapId(mapId)) throw new Error('unknown map ' + mapId);
+    this.map = mapId;
+    this.layouts = {};
+    this.options = { extra: (options && typeof options.extra === 'boolean') ? options.extra : LTW_RULES.extra, prep, map: mapId };
     this.prepTicks = T(prep);           // the map's clock starts when the build phase ends
     this.extra = { on: false, slot: null };   // the map's udg_cont / udg_player: one player at a time, first come
     this.rng = rng || mulberry32(seed);
@@ -61,6 +71,7 @@ export class Match {
     for (const s of list) {
       if (!Number.isInteger(s.slot) || s.slot < 1 || s.slot > R.maxSlots) throw new Error('bad slot ' + s.slot);
       if (this.players[s.slot]) throw new Error('slot used twice: ' + s.slot);
+      if (s.slot > mapPlayers(mapId)) throw new Error(`${MAP_NAMES[mapId]} has room for ${mapPlayers(mapId)} players (slot ${s.slot})`);
       const color = LTW_COLORS[s.slot];
       const p = {
         slot: s.slot, name: s.name || color, color, kind: s.kind || 'human', difficulty: s.difficulty ?? null,
@@ -71,7 +82,8 @@ export class Match {
         training: [],        // Arcade wisps in training: [{ doneAt }] (seconds of match time)
       };
       this.players[s.slot] = p;
-      const lane = new Lane({ slot: s.slot, player: p, rng: this.rng, ids: this.ids });
+      const layout = this.layouts[s.slot] = layoutFor(mapId, s.slot);
+      const lane = new Lane({ slot: s.slot, player: p, rng: this.rng, ids: this.ids, layout });
       lane.match = this;
       this.lanes[s.slot] = lane;
       this.stock[s.slot] = {};
@@ -429,9 +441,9 @@ export class Match {
   // A map message to one slot (null: everyone). `duration` is the seconds the map shows a timed text for.
   message(to, text, duration) { const e = { type: 'message', to, text }; if (duration !== undefined) e.duration = duration; this.emit(e); }
   // The map's income list "1)  X" .. "11)  X", one message per slot. A slot nobody plays keeps the map's starting
-  // income (Initialisation sets all 11).
+  // income (Initialisation sets all 11). On a map layout only its seats are listed (Gem TD 8, Tropical Tower Wars 6).
   incomeList(to, line, duration) {
-    for (let s = 1; s <= R.maxSlots; s++) {
+    for (let s = 1, n = mapPlayers(this.map); s <= n; s++) {
       const q = this.players[s];
       this.message(to, fill(line, { slot: s, income: q ? q.income : R.startIncome }), duration);
     }

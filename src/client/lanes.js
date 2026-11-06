@@ -4,14 +4,14 @@
 // unchanged. Per frame: the lane ground (cached at the current zoom, one canvas shared by every lane) for each lane in
 // view, then each lane's depth-sorted props, towers, creeps and tech area, then missiles, particles and bars, then the
 // name plates.
-import { Renderer, P, K, TK, sx, sy, hexA, drawFlame, arrived } from '../render.js?v=3947ef6d39d3';
-import { SIN, TOP, TILE } from '../level.js?v=3947ef6d39d3';
-import { SPAWN_U, EXIT_U, LANE_ROWS } from '../lane.js?v=3947ef6d39d3';
-import { mulberry32 } from '../rng.js?v=3947ef6d39d3';
-import { art, src } from '../assets.js?v=3947ef6d39d3';
-import { pixelRatio, canvasScale, LIGHT } from '../device.js?v=3947ef6d39d3';
-import { sheet, drawFrame, loopFrame } from '../sheets.js?v=3947ef6d39d3';
-import { LANE_PITCH, LANE_X0, LANE_X1, LANE_Y0, LANE_Y1, BAND, laneDY, PLAYER_HEX, PLAYER_TEXT, techArea, botNamed } from './common.js?v=3947ef6d39d3';
+import { Renderer, P, K, TK, sx, sy, hexA, drawFlame, arrived } from '../render.js?v=fe51ba6c9e09';
+import { SIN, TOP, TILE } from '../level.js?v=fe51ba6c9e09';
+import { SPAWN_U, EXIT_U, LANE_ROWS } from '../lane.js?v=fe51ba6c9e09';
+import { mulberry32 } from '../rng.js?v=fe51ba6c9e09';
+import { art, src } from '../assets.js?v=fe51ba6c9e09';
+import { pixelRatio, canvasScale, LIGHT } from '../device.js?v=fe51ba6c9e09';
+import { sheet, drawFrame, loopFrame } from '../sheets.js?v=fe51ba6c9e09';
+import { LANE_PITCH, LANE_X0, LANE_X1, LANE_Y0, LANE_Y1, BAND, laneDY, PLAYER_HEX, PLAYER_TEXT, techArea, botNamed } from './common.js?v=fe51ba6c9e09';
 
 // One band, logical px. The lane art may reach past the plazas (manifest.lane x0, x1: water beyond them); the
 // constructor takes its extent from the manifest.
@@ -636,6 +636,16 @@ export class LaneRenderer extends Renderer {
     return out;
   }
 
+  // ---------------------------------------------------------------- the layout, for the screen and the console
+  // (the map layouts' renderer, src/client/world.js, answers the same questions for its world)
+  // logical px of lane-local x, y of the i-th lane
+  areaXY(slot, x, y, i) { return [sx(x), laneDY(i) + sy(y)]; }
+  // the indices of the lanes in view
+  inView(cam, order) { const [i0, i1] = this.visibleRange(cam, order.length), out = []; for (let i = i0; i <= i1; i++) out.push(i); return out; }
+  // the minimap: logical world px -> minimap px (the lanes stretched to the panel)
+  miniMap(w, h, n) { const [X0, Y0, X1, Y1] = this.worldRect(n); return { X0, Y0, kx: w / (X1 - X0), ky: h / (Y1 - Y0), ox: 0, oy: 0 }; }
+  miniArea(slot, mm, i, w, dpr) { return [0.5 * dpr, (laneDY(i) + sy(-0.2) - mm.Y0) * mm.ky, w - dpr, (sy(LANE_ROWS + 0.2) - sy(-0.2)) * mm.ky]; }
+
   // ---------------------------------------------------------------- minimap
   // logical world rect the minimap shows: every lane band
   worldRect(n) { return [GX0, GY0, GX1, laneDY(n - 1) + GY1]; }
@@ -658,7 +668,7 @@ export class LaneRenderer extends Renderer {
 
 // A canvas pattern from a rectangle (in the full art's pixels) of the Classic ground, mirrored both ways so its repeats
 // have no seams, mapped from the ground's 96 px per tile to logical px.
-function mirrorPattern(ctx, ground, x, y, w, h) {
+export function mirrorPattern(ctx, ground, x, y, w, h) {
   const q = ground.q || 1;
   x *= q; y *= q; w = Math.round(w * q); h = Math.round(h * q);
   const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2;

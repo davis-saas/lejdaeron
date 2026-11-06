@@ -6,10 +6,10 @@
 // Layers: drawGround (decals, splash rings and one-shots on the ground such as the poison cloud's murk, under
 // everything), drawAir (castle flash, the alpha sheets, one 'lighter' batch of the additive sheets, then the
 // particles), drawTexts. Corpses are depth-sorted with the units by the renderer.
-import { P, K, sx, sy, hexA } from './render.js?v=3947ef6d39d3';
-import { SIN, TILE } from './level.js?v=3947ef6d39d3';
-import { LIGHT, FX_DENSITY } from './device.js?v=3947ef6d39d3';
-import { sheet, drawFrame, tintedSheetFrame, groundAnims } from './sheets.js?v=3947ef6d39d3';
+import { P, K, sx, sy, hexA } from './render.js?v=fe51ba6c9e09';
+import { SIN, TILE } from './level.js?v=fe51ba6c9e09';
+import { LIGHT, FX_DENSITY } from './device.js?v=fe51ba6c9e09';
+import { sheet, drawFrame, tintedSheetFrame, groundAnims } from './sheets.js?v=fe51ba6c9e09';
 
 const COL = {
   arrow: '#e8d8b0', spear: '#d8c8a0', bullet: '#ffe9a0', blood: '#c01818', quake: '#b08a5a', wisp: '#bfe8ff', frost: '#8fe0ff',

@@ -6,6 +6,12 @@
 // - Maze. It builds a serpentine of tower walls across its lane. Walls are candidates scored by how much they lengthen
 //   the creep path (a flow-field probe with the wall's missing tiles blocked) per tower still needed, so it finishes
 //   the wall that pays off most and never closes the path.
+// - Map layouts (Gem TD fields, Tropical Tower Wars areas: docs/SPEC-ltw.md "Map layouts"). The same play on ground
+//   of any shape whose creeps walk from a spawn through checkpoints in order to an exit. The walls come from a plan for
+//   that area (planMaze: greedy straight walls, each the one that lengthens the whole route most per tower, never one
+//   that cuts a leg), shipped in src/bot_plans.js (tools/gen_bot_plans.mjs) or worked out once when the ground is new.
+//   Wall gains, route coverage, flyer coverage and how much of its walk a creep has left are measured on the legs.
+//   The lane map keeps its templates and every code path above byte for byte.
 // - Defence. Every tower, upgrade and replacement is scored by the damage it adds per pass against the creeps the bot
 //   expects (what it has seen in its lane plus what the player feeding it can afford), weighted toward the creep types
 //   it is weakest against: air, magic immune, Divine armour (chaos damage) and invisible creeps (true sight). Upgrades
@@ -27,11 +33,12 @@
 // - Difficulty sets the reaction delay, how often it thinks, how noisy and short-sighted its choices are, the maze it
 //   aims for, how much it saves and how aggressive it is. Decisions run a few times per second on cached evaluations
 //   (flow probes and coverage are recomputed only when towers change), so ten bots fit in a browser frame budget.
-import { TOWERS, BUILD_ROOTS } from './data/towers.js?v=3947ef6d39d3';
-import { LTW_UNITS, LTW_SHOPS, LTW_RULES, LTW_CREEP_FIX, LTW_TECH, LTW_TECH_ORDER, LTW_TOWER_STATS, LTW_ARCADE } from './data/ltw.js?v=3947ef6d39d3';
-import { typeFactor, armorFactor, avgDamage, TILE } from './field.js?v=3947ef6d39d3';
-import { flowField, INF, LANE_COLS, LANE_ROWS, SPAWN_U, EXIT_U, tileOf, unitSpeed, RESOURCE_MAX } from './lane.js?v=3947ef6d39d3';
-import { mulberry32 } from './rng.js?v=3947ef6d39d3';
+import { TOWERS, BUILD_ROOTS } from './data/towers.js?v=fe51ba6c9e09';
+import { LTW_UNITS, LTW_SHOPS, LTW_RULES, LTW_CREEP_FIX, LTW_TECH, LTW_TECH_ORDER, LTW_TOWER_STATS, LTW_ARCADE } from './data/ltw.js?v=fe51ba6c9e09';
+import { typeFactor, armorFactor, avgDamage, TILE } from './field.js?v=fe51ba6c9e09';
+import { flowField, INF, LANE_COLS, LANE_ROWS, SPAWN_U, EXIT_U, tileOf, unitSpeed, RESOURCE_MAX } from './lane.js?v=fe51ba6c9e09';
+import { mulberry32 } from './rng.js?v=fe51ba6c9e09';
+import { BOT_PLANS } from './bot_plans.js?v=fe51ba6c9e09';
 
 const COLS = LANE_COLS, ROWS = LANE_ROWS, N = COLS * ROWS;
 const SOLD = LTW_SHOPS.flatMap(s => s.units);
@@ -182,6 +189,10 @@ const RANGES = [...new Set(DEF_IDS.map(id => TOWERS[id].range))].sort((a, b) => 
 const RIDX = Object.fromEntries(RANGES.map((r, i) => [r, i]));
 const NR = RANGES.length;
 const REACH = RANGES.map(r => (r + 48) / TILE);                 // field.js inRange: range + 48
+// Tile offsets within a reach (centre to centre), for summing per-tile route weights on map layouts.
+const disk = (R) => { const out = [], k = Math.ceil(R); for (let dr = -k; dr <= k; dr++) for (let dc = -k; dc <= k; dc++) if (dc * dc + dr * dr <= R * R) out.push(dc, dr); return Int32Array.from(out); };
+const DISKS = REACH.map(disk);
+const SIGHT_DISK = disk(SIGHT_R);
 
 // Average length of a flyer's straight flight inside a tower's range, over the spawn band of v (static).
 const AIR_Y = Array.from({ length: 15 }, (_, i) => 0.5 + (ROWS - 1) * i / 14);
@@ -231,6 +242,276 @@ const spawnPath = (dist) => {
   return s / ROWS / 10;
 };
 
+// ---------------------------------------------------------------------------------------------------- map layouts
+// The other map layouts (docs/SPEC-ltw.md "Map layouts"): an area of any shape whose ground creeps walk from a spawn
+// through checkpoints in order to an exit. The bot sees one as a Geom: the grid, which tiles take a tower and which
+// can be walked, the route's segments (from the spawn or a checkpoint to the next checkpoint or the exit, each a set of
+// tiles) and the flyers' line. The lane map has no Geom and keeps its templates and code paths exactly.
+const G_ORTHO = 10, G_DIAG = 14;
+const GNB = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, -1], [1, 1], [-1, -1], [-1, 1]];
+export class Geom {
+  // build, walk: per tile 1/0 (row-major, cols wide); segs: [{ from: [tile], to: [tile] }] in route order;
+  // air: the flyers' polyline in tile coordinates [[x, y], ...], or several as [{ line, weight }] (one per spawn group)
+  constructor({ cols, rows, build, walk, segs, air, key }) {
+    const N = cols * rows;
+    this.cols = cols; this.rows = rows; this.N = N;
+    this.build = Uint8Array.from(build); this.walk = Uint8Array.from(walk);
+    for (let i = 0; i < N; i++) if (this.build[i]) this.walk[i] = 1;
+    this.segs = segs.map(s => {
+      const from = Int32Array.from(s.from.filter(i => i >= 0 && i < N)), to = Int32Array.from(s.to.filter(i => i >= 0 && i < N));
+      const mark = new Uint8Array(N); for (const i of from) mark[i] = 1;
+      return { from, to, mark, weight: s.weight ?? 1, leg: s.leg ?? null };
+    });
+    const lines = !air ? [] : Array.isArray(air[0]) ? [{ line: air, weight: 1 }] : air;
+    this.air = lines.filter(a => a.line && a.line.length > 1);
+    this.heap = new Int32Array(N * 8 + 16);
+    this.tmp = new Int32Array(N);
+    this.key = key || geomKey(this);
+    this.plans = {};
+    // flyers: points every quarter tile along their lines (weighted by the line's share of the flyers), for coverage
+    const pts = [];
+    let airLen = 0;
+    for (const { line, weight } of this.air) for (let k = 0; k + 1 < line.length; k++) {
+      const [x0, y0] = line[k], [x1, y1] = line[k + 1], d = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.ceil(d * 4));
+      for (let j = 0; j < n; j++) pts.push(x0 + (x1 - x0) * (j + 0.5) / n, y0 + (y1 - y0) * (j + 0.5) / n, d / n * weight);
+      airLen += d * weight;
+    }
+    this.airPts = Float64Array.from(pts); this.airLen = Math.max(1, airLen);
+    this.airCache = new Float64Array(N * NR).fill(-1);
+  }
+  passable(blocked, j) { return this.walk[j] && !blocked[j]; }
+  // Dijkstra over the 8-connected grid (no corner cutting, octile costs like src/lane.js) from `seeds`; with `stop` (a
+  // tile mark) it returns the distance (x10) of the first marked tile reached, else fills `dist` and returns INF.
+  dist(blocked, seeds, dist, stop = null) {
+    const C = this.cols, R = this.rows, N = this.N, heap = this.heap, walk = this.walk;
+    dist.fill(INF);
+    let n = 0;
+    const push = (v) => { let i = n++; while (i > 0) { const p = (i - 1) >> 1; if (heap[p] <= v) break; heap[i] = heap[p]; i = p; } heap[i] = v; };
+    const pop = () => {
+      const top = heap[0], v = heap[--n]; let i = 0;
+      for (;;) { let l = 2 * i + 1; if (l >= n) break; if (l + 1 < n && heap[l + 1] < heap[l]) l++; if (heap[l] >= v) break; heap[i] = heap[l]; i = l; }
+      heap[i] = v; return top;
+    };
+    for (const i of seeds) if (walk[i] && !blocked[i] && dist[i] !== 0) { dist[i] = 0; push(i); }
+    while (n > 0) {
+      const key = pop(), i = key % N, d = (key - i) / N;
+      if (d > dist[i]) continue;
+      if (stop && stop[i]) return d;
+      const c = i % C, r = (i - c) / C;
+      for (let k = 0; k < 8; k++) {
+        const dc = GNB[k][0], dr = GNB[k][1], nc = c + dc, nr = r + dr;
+        if (nc < 0 || nr < 0 || nc >= C || nr >= R) continue;
+        const j = nr * C + nc;
+        if (!walk[j] || blocked[j]) continue;
+        if (dc && dr) { const a = r * C + nc, b = nr * C + c; if (!walk[a] || blocked[a] || !walk[b] || blocked[b]) continue; }
+        const nd = d + (dc && dr ? G_DIAG : G_ORTHO);
+        if (nd < dist[j]) { dist[j] = nd; push(nd * N + j); }
+      }
+    }
+    return INF;
+  }
+  // Walking length (tiles) of segment k with `blocked` towers; Infinity when it is cut.
+  // (weighted by the leg's share of the creeps).
+  segLen(blocked, k) {
+    const s = this.segs[k];
+    const d = this.dist(blocked, s.to, this.tmp, s.mark);
+    return d >= INF ? Infinity : d / G_ORTHO * s.weight;
+  }
+  routeLen(blocked) {
+    let t = 0;
+    for (let k = 0; k < this.segs.length; k++) { const l = this.segLen(blocked, k); if (l === Infinity) return Infinity; t += l; }
+    return t;
+  }
+  // One shortest walk of segment k: its tiles in order, and its length. `dist` is filled with the distances to its end,
+  // unless `field` (the engine's distance field of the same leg, for the same towers) is given and used instead.
+  trace(blocked, k, dist, field = null) {
+    const s = this.segs[k], C = this.cols, R = this.rows;
+    if (field) dist = field; else this.dist(blocked, s.to, dist);
+    let i = -1, best = INF;
+    for (const f of s.from) if (dist[f] < best) { best = dist[f]; i = f; }
+    const out = [];
+    if (i < 0) return { tiles: out, len: Infinity };
+    for (let guard = 0; guard < this.N && i >= 0; guard++) {
+      out.push(i);
+      if (dist[i] === 0) break;
+      const c = i % C, r = (i - c) / C;
+      let nb = -1, bd = INF;
+      for (let q = 0; q < 8; q++) {
+        const dc = GNB[q][0], dr = GNB[q][1], nc = c + dc, nr = r + dr;
+        if (nc < 0 || nr < 0 || nc >= C || nr >= R) continue;
+        const j = nr * C + nc;
+        if (dist[j] >= dist[i]) continue;
+        if (dc && dr) { const a = r * C + nc, b = nr * C + c; if (!this.passable(blocked, a) || !this.passable(blocked, b)) continue; }
+        const v = dist[j] + (dc && dr ? G_DIAG : G_ORTHO);
+        if (v < bd) { bd = v; nb = j; }
+      }
+      i = nb;
+    }
+    return { tiles: out, len: best / G_ORTHO * s.weight };
+  }
+  // Route length of a flyer's line within reach of tile i at range index ri.
+  airCov(i, ri) {
+    const k = i * NR + ri;
+    let v = this.airCache[k];
+    if (v >= 0) return v;
+    const c = i % this.cols, r = (i - c) / this.cols, x = c + 0.5, y = r + 0.5, R2 = REACH[ri] * REACH[ri], P = this.airPts;
+    v = 0;
+    for (let j = 0; j < P.length; j += 3) { const dx = P[j] - x, dy = P[j + 1] - y; if (dx * dx + dy * dy <= R2) v += P[j + 2]; }
+    return (this.airCache[k] = v);
+  }
+}
+function geomKey(g) {
+  let h = 0x811c9dc5;
+  const fold = (x) => { h = Math.imul(h ^ x, 16777619) >>> 0; };
+  fold(g.cols); fold(g.rows);
+  for (let i = 0; i < g.N; i++) fold(g.build[i] * 2 + g.walk[i]);
+  for (const s of g.segs) { fold(-1); for (const i of s.from) fold(i); fold(-2); for (const i of s.to) fold(i); }
+  return h.toString(36);
+}
+
+// The maze a bot aims for on a layout, worked out once per area shape and maze kind (and shared by every bot in the
+// process): a greedy choice of straight walls. A candidate wall is a run of free buildable tiles along a row or a
+// column, anchored at one end of the run with its gap (one tile, three for 'loose') at the other, or the whole run
+// when the creeps can already pass round one of its ends. Each round takes the wall that lengthens the whole route
+// (spawn, every checkpoint in order, exit) most per tower, never one that cuts it, until no wall adds enough. Only
+// walls across the current route can lengthen it, so only those are measured, and only on the segments they cross.
+const LAYOUT_BUILDS = 2;           // towers built per decision on a map layout (each build rebuilds every leg's field)
+const LAYOUT_OPEN = 2;            // walls a bot builds at once on a map layout
+const PLAN_KINDS = { serpentine: { gap: 1, minGain: 0.2 }, loose: { gap: 3, minGain: 0.55 } };
+export const PLAN_KIND_IDS = Object.keys(PLAN_KINDS);
+const PLANS = new Map();   // geom key + kind -> plan
+export function planMaze(G, kind, { fresh = false } = {}) {
+  const ck = G.key + ':' + kind;
+  if (PLANS.has(ck) && !fresh) return PLANS.get(ck);
+  const { gap, minGain } = PLAN_KINDS[kind] || PLAN_KINDS.serpentine;
+  const C = G.cols, R = G.rows, N = G.N, S = G.segs.length, blocked = new Uint8Array(N);
+  const dist = new Int32Array(N), marks = new Uint32Array(N), segL = new Float64Array(S);
+  const retrace = () => {
+    marks.fill(0);
+    for (let k = 0; k < S; k++) {
+      const t = G.trace(blocked, k, dist); segL[k] = t.len;
+      const bit = 1 << (k & 31);
+      for (let j = 0; j < t.tiles.length; j++) {
+        const i = t.tiles[j]; marks[i] |= bit;
+        if (j + 1 < t.tiles.length) {   // a diagonal step also needs both corner tiles free
+          const n = t.tiles[j + 1], c0 = i % C, r0 = (i - c0) / C, c1 = n % C, r1 = (n - c1) / C;
+          if (c0 !== c1 && r0 !== r1) { marks[r0 * C + c1] |= bit; marks[r1 * C + c0] |= bit; }
+        }
+      }
+    }
+  };
+  retrace();
+  const open = segL.reduce((a, b) => a + b, 0);
+  let len = open;
+  const walls = [];
+  for (let round = 0; round < 400; round++) {
+    let best = null;
+    for (const horiz of [true, false]) {
+      const nLines = horiz ? R : C, along = horiz ? C : R;
+      const at = (line, x) => horiz ? line * C + x : x * C + line;
+      for (let line = 0; line < nLines; line++) for (let x = 0; x < along;) {
+        const free = (k) => G.build[at(line, k)] && !blocked[at(line, k)];
+        if (!free(x)) { x++; continue; }
+        let b = x; while (b + 1 < along && free(b + 1)) b++;
+        const a = x; x = b + 1;
+        let touch = 0; for (let k = a; k <= b; k++) touch |= marks[at(line, k)];
+        if (!touch || b - a + 1 < 2) continue;
+        const pass = (k) => k >= 0 && k < along && G.walk[at(line, k)] && !blocked[at(line, k)];
+        const openLow = pass(a - 1), openHigh = pass(b + 1);
+        const tries = [];
+        if (openLow || openHigh) tries.push([a, b, openLow]);
+        if (!openHigh && b - gap - a + 1 >= 2) tries.push([a, b - gap, false]);   // gap at the high end
+        if (!openLow && b - (a + gap) + 1 >= 2) tries.push([a + gap, b, true]);   // gap at the low end
+        for (const [lo, hi, gapLow] of tries) {
+          let tm = 0; for (let k = lo; k <= hi; k++) tm |= marks[at(line, k)];
+          if (!tm) continue;
+          for (let k = lo; k <= hi; k++) blocked[at(line, k)] = 1;
+          let gain = 0;
+          for (let s = 0; s < S && gain !== -Infinity; s++) if (tm & (1 << (s & 31))) { const l = G.segLen(blocked, s); gain = l === Infinity ? -Infinity : gain + l - segL[s]; }
+          for (let k = lo; k <= hi; k++) blocked[at(line, k)] = 0;
+          if (!(gain > 0)) continue;
+          const score = gain / (hi - lo + 1);
+          if (!best || score > best.score + 1e-9) best = { score, gain, horiz, line, lo, hi, gapLow, at };
+        }
+      }
+    }
+    if (!best || best.score < minGain) break;
+    const tiles = [];
+    // the gap-side end last: an unfinished wall still forces most of the detour
+    if (best.gapLow) for (let k = best.hi; k >= best.lo; k--) tiles.push(best.at(best.line, k));
+    else for (let k = best.lo; k <= best.hi; k++) tiles.push(best.at(best.line, k));
+    for (const i of tiles) blocked[i] = 1;
+    walls.push({ tiles, gapTile: tiles[tiles.length - 1], gain: best.gain });
+    retrace();
+    len = segL.reduce((a, b) => a + b, 0);
+  }
+  const plan = { walls, len, open, towers: walls.reduce((s, w) => s + w.tiles.length, 0) };
+  PLANS.set(ck, plan);
+  return plan;
+}
+
+// The plan for a layout: the shipped one when it was made for exactly this ground, else worked out now (once).
+export function planOf(G, kind) {
+  const ck = G.key + ':' + (PLAN_KINDS[kind] ? kind : 'serpentine');
+  const p = BOT_PLANS[ck];
+  if (p && !PLANS.has(ck)) {
+    const walls = p.walls.map(tiles => ({ tiles: tiles.slice(), gapTile: tiles[tiles.length - 1] }));
+    PLANS.set(ck, { walls, len: p.len, open: p.open, towers: walls.reduce((s, w) => s + w.tiles.length, 0) });
+  }
+  return planMaze(G, kind);
+}
+
+// The Geom of a lane on another map layout, or null for the lane map. Reads the engine's layout description (see
+// docs/SPEC-ltw.md "Map layouts").
+const GEOMS = new WeakMap();
+export function geomOf(lane) {
+  if (!lane) return null;
+  if (GEOMS.has(lane)) return GEOMS.get(lane);
+  const g = readLayout(lane);
+  GEOMS.set(lane, g);
+  return g;
+}
+// The engine's layout (src/maps.js): mask rows ('.' buildable, ',' walkable, '#' wall), spawn / exit tiles, ordered
+// checkpoints (each a list of tiles) and the flyers' waypoints after the spawn point. A spawn made of separate groups
+// (a middle area of Tropical Tower Wars is fed from two passages, a creep picks one) becomes one first leg per group,
+// each weighted by its share, so a wall counts for what it adds to the average walk.
+function readLayout(lane) {
+  const L = lane.layout;
+  if (!L || L.straight || L.id === 'ltw' || !Array.isArray(L.mask)) return null;
+  const cols = L.cols, rows = L.rows, N = cols * rows;
+  const build = new Uint8Array(N), walk = new Uint8Array(N);
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const ch = L.mask[r][c];
+    build[r * cols + c] = ch === '.' ? 1 : 0; walk[r * cols + c] = ch === '#' ? 0 : 1;
+  }
+  const idx = (list) => list.map(([c, r]) => r * cols + c);
+  const spawn = idx(L.spawn), cps = (L.checkpoints || []).map(idx), exit = idx(L.exit);
+  // spawn groups: 8-connected pieces of the spawn tiles
+  const inSpawn = new Set(spawn), seen = new Set(), groups = [];
+  for (const i of spawn) {
+    if (seen.has(i)) continue;
+    const g = [i]; seen.add(i);
+    for (let k = 0; k < g.length; k++) {
+      const c = g[k] % cols, r = (g[k] - c) / cols;
+      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+        const j = (r + dr) * cols + c + dc;
+        if (c + dc >= 0 && c + dc < cols && r + dr >= 0 && r + dr < rows && inSpawn.has(j) && !seen.has(j)) { seen.add(j); g.push(j); }
+      }
+    }
+    groups.push(g);
+  }
+  const first = cps.length ? cps[0] : exit, segs = [];
+  // a creep enters on a spawn tile drawn at random, so a group's share is its share of the tiles
+  for (const g of groups) segs.push({ from: g, to: first, weight: g.length / spawn.length, leg: 0 });
+  const chain = [...cps, exit];
+  for (let k = 0; k + 1 < chain.length; k++) segs.push({ from: chain[k], to: chain[k + 1], weight: 1, leg: k + 1 });
+  const air = groups.map(g => {
+    let sx = 0, sy = 0; for (const i of g) { sx += i % cols + 0.5; sy += Math.floor(i / cols) + 0.5; }
+    return { line: [[sx / g.length, sy / g.length], ...(L.fly || [])], weight: g.length / spawn.length };
+  });
+  return new Geom({ cols, rows, build, walk, segs, air, key: L.id + ':' + geomKey({ cols, rows, N, build, walk, segs }) });
+}
+
 // ---------------------------------------------------------------------------------------------------- lane view
 // What a bot knows about one lane: the creep route, how much of it each spot covers at each range, true-sight
 // coverage, and per unit type the HP the lane's towers can take off a group in one pass. Recomputed only when the
@@ -238,7 +519,10 @@ const spawnPath = (dist) => {
 export class LaneView {
   constructor(lane) {
     this.lane = lane; this.fv = -1; this.sig = -1;
-    this.gc = new Float64Array(N * NR);
+    this.geo = geomOf(lane);                     // null on the lane map
+    this.cols = this.geo ? this.geo.cols : COLS;
+    this.gc = new Float64Array((this.geo ? this.geo.N : N) * NR);
+    this.marks = null; this.segL = null;
     this.routeX = new Float64Array(0); this.routeY = new Float64Array(0); this.routeW = new Float64Array(0);
     this.routeLen = 1; this.path = 41; this.sighted = new Uint8Array(0); this.sight = 1;
     this.kp = new Float64Array(NU); this.kpNon = new Float64Array(NU); this.kpOk = new Uint8Array(NU);
@@ -246,7 +530,8 @@ export class LaneView {
   }
   update() {
     const L = this.lane;
-    if (L.flowVersion !== this.fv) {
+    if (L.flowVersion !== this.fv && this.geo) this.updateRoute();
+    else if (L.flowVersion !== this.fv) {
       this.fv = L.flowVersion;
       const route = L.route(1, ROWS >> 1);
       const n = route.length;
@@ -277,20 +562,70 @@ export class LaneView {
         for (let k = 0; k < n; k++) if (!seen[k] && Math.hypot(this.routeX[k] - t.x, this.routeY[k] - t.y) <= R) { seen[k] = 1; w += this.routeW[k]; }
       }
       this.sighted = seen; this.sight = w / this.routeLen;
+      if (this.geo) {   // route length on each tile that no true sight covers yet
+        const uw = this.unseenW = new Float64Array(this.geo.N);
+        for (let k = 0; k < n; k++) if (!seen[k]) uw[Math.floor(this.routeY[k]) * this.cols + Math.floor(this.routeX[k])] += this.routeW[k];
+      }
     }
+  }
+  // On a map layout: one shortest walk of every leg with the lane's towers, weighted by the leg's share of the creeps
+  // (the first legs of a spawn made of separate groups), the legs' lengths and which tiles each leg's walk uses.
+  updateRoute() {
+    const L = this.lane, G = this.geo, S = G.segs.length;
+    this.fv = L.flowVersion;
+    const dist = new Int32Array(G.N), marks = new Uint32Array(G.N), segL = new Float64Array(S);
+    const X = [], Y = [], W = [];
+    // the engine's own leg fields when it has them (the same grid rules, already up to date with the towers)
+    const F = Array.isArray(L.flows) && L.flows.length === L.legs && L.flows.every(f => f && f.length === G.N) ? L.flows : null;
+    let len = 0;
+    for (let k = 0; k < S; k++) {
+      const leg = G.segs[k].leg;
+      const t = G.trace(L.blocked, k, dist, F && leg !== null && leg < F.length ? F[leg] : null), wt = G.segs[k].weight, bit = 1 << (k & 31), tiles = t.tiles;
+      segL[k] = t.len;
+      for (let j = 0; j < tiles.length; j++) {
+        const i = tiles[j], c = i % G.cols, r = (i - c) / G.cols;
+        marks[i] |= bit;
+        X.push(c + 0.5); Y.push(r + 0.5);
+        if (j + 1 < tiles.length) {
+          const n = tiles[j + 1], c1 = n % G.cols, r1 = (n - c1) / G.cols;
+          W.push(Math.hypot(c1 - c, r1 - r) * wt);
+          if (c1 !== c && r1 !== r) { marks[r * G.cols + c1] |= bit; marks[r1 * G.cols + c] |= bit; }   // corner tiles of a diagonal step
+        } else W.push(wt);
+      }
+      len += t.len;
+    }
+    this.routeX = Float64Array.from(X); this.routeY = Float64Array.from(Y); this.routeW = Float64Array.from(W);
+    this.routeLen = Math.max(1, W.reduce((a, b) => a + b, 0));
+    const tw = this.tileW = new Float64Array(G.N);   // route length on each tile
+    for (let k = 0; k < X.length; k++) tw[Math.floor(Y[k]) * G.cols + Math.floor(X[k])] += W[k];
+    this.path = Number.isFinite(len) ? len : G.segs.length * 10;
+    this.marks = marks; this.segL = segL;
+    this.gc.fill(-1);
+    this.sig = -1;
   }
   // Route length within reach of tile i at range index ri.
   ground(i, ri) {
     const k = i * NR + ri;
     let v = this.gc[k];
     if (v >= 0) return v;
-    const c = i % COLS, r = (i - c) / COLS, x = c + 0.5, y = r + 0.5, R = REACH[ri], R2 = R * R;
+    if (this.geo) return (this.gc[k] = this.diskSum(this.tileW, i, DISKS[ri]));
+    const c = i % this.cols, r = (i - c) / this.cols, x = c + 0.5, y = r + 0.5, R = REACH[ri], R2 = R * R;
     const X = this.routeX, Y = this.routeY, W = this.routeW;
     v = 0;
     for (let j = 0; j < X.length; j++) { const dx = X[j] - x, dy = Y[j] - y; if (dx * dx + dy * dy <= R2) v += W[j]; }
     return (this.gc[k] = v);
   }
-  cov(i, ri, flying) { return flying ? airCov(i, ri) : this.ground(i, ri); }
+  // Sum of a per-tile array over the tiles whose centres are within a disk (offsets) of tile i's centre.
+  diskSum(a, i, D) {
+    const C = this.geo.cols, R = this.geo.rows, c = i % C, r = (i - c) / C;
+    let v = 0;
+    for (let k = 0; k < D.length; k += 2) {
+      const cc = c + D[k], rr = r + D[k + 1];
+      if (cc >= 0 && rr >= 0 && cc < C && rr < R) v += a[rr * C + cc];
+    }
+    return v;
+  }
+  cov(i, ri, flying) { return flying ? (this.geo ? this.geo.airCov(i, ri) : airCov(i, ri)) : this.ground(i, ri); }
   // HP of unit type ui the lane can take off a group in one pass (towers busy while the group is in range).
   kpOf(ui) {
     if (this.kpOk[ui]) return this.kp[ui];
@@ -299,7 +634,7 @@ export class LaneView {
     for (const t of this.live) {
       const e = EFF[DIDX[t.def.id]][ui];
       if (!e) continue;
-      const v = e * this.cov(t.r * COLS + t.c, RIDX[t.def.range], fly);
+      const v = e * this.cov(t.r * this.cols + t.c, RIDX[t.def.range], fly);
       if (t.def.trueSight) ts += v; else all += v;
     }
     this.kpNon[ui] = all * TT[ui];                  // from towers that need another tower's true sight
@@ -309,6 +644,10 @@ export class LaneView {
   }
   // How much of the route (fraction) is still ahead of a creep; 1 at the spawn.
   remaining(c) {
+    if (this.geo) {
+      const left = this.lane.remaining(c), all = c.def.flying ? this.geo.airLen : this.path;
+      return Number.isFinite(left) ? Math.max(0.05, Math.min(1, left / Math.max(1, all))) : 1;
+    }
     if (c.def.flying) return Math.max(0.05, (EXIT_U - c.x) / (EXIT_U - 1));
     const d = this.lane.flow[tileOf(c)];
     return d >= INF ? 1 : Math.max(0.05, Math.min(1, d / 10 / Math.max(1, this.path)));
@@ -350,10 +689,16 @@ export class Bot {
     if (!match.player(slot)) throw new Error(`Bot: no player in slot ${JSON.stringify(slot)} (slots are integers)`);
     this.m = match; this.slot = slot;
     this.level = DIFFICULTY[difficulty] ? difficulty : 'normal';
-    this.cfg = DIFFICULTY[this.level];
+    // a difficulty may tune itself for a map layout (`maps: { ttw: {...} }`); the lane map always plays the base
+    const base = DIFFICULTY[this.level], tune = base.maps && base.maps[match.map];
+    this.cfg = tune ? { ...base, ...tune } : base;
     const s = (seed ?? match.seed ?? 1) >>> 0;
     this.rng = mulberry32((Math.imul(s, 2654435761) ^ Math.imul(slot + 1, 40503) ^ (DIFFICULTIES.indexOf(this.level) + 1) * 977) >>> 0);
-    this.walls = makeTemplate(this.cfg.maze, this.rng() < 0.5);
+    this.geo = geomOf(match.lanes[slot]);        // a map layout's area, or null on the lane map
+    this.cols = this.geo ? this.geo.cols : COLS;
+    const flip = this.rng() < 0.5;
+    this.walls = this.geo ? planOf(this.geo, this.cfg.maze).walls.map(w => ({ tiles: w.tiles.slice(), gapTile: w.gapTile }))
+      : makeTemplate(this.cfg.maze, flip);
     this.templateTiles = new Set(this.walls.flatMap(w => w.tiles));
     // Elemental slots: the tile by each wall's gap, built last and straight as an Elemental (the strong lines start
     // there), so the maze needs no sells to get them; until then the gap is just one tile wider
@@ -603,15 +948,16 @@ export class Bot {
   value(d, i) {   // damage per pass a tower of type d at tile i adds against the expected creeps
     const ri = RIDX[TOWERS[DEF_IDS[d]].range];
     const g = this.G[d], a = this.A[d];
-    return (g ? g * this.me.ground(i, ri) : 0) + (a ? a * airCov(i, ri) : 0);
+    return (g ? g * this.me.ground(i, ri) : 0) + (a ? a * this.me.cov(i, ri, true) : 0);
   }
   sightGain(i) {   // extra damage from revealing more of the route to the towers without true sight
     if (!(this.invW > 0)) return 0;
     let g = this.sightMemo.get(i);
     if (g !== undefined) return g;
-    const v = this.me, X = v.routeX, Y = v.routeY, Wt = v.routeW, x = i % COLS + 0.5, y = Math.floor(i / COLS) + 0.5;
+    const v = this.me, X = v.routeX, Y = v.routeY, Wt = v.routeW, x = i % this.cols + 0.5, y = Math.floor(i / this.cols) + 0.5;
     let w = 0;
-    for (let k = 0; k < X.length; k++) { const dx = X[k] - x, dy = Y[k] - y; if (!v.sighted[k] && dx * dx + dy * dy <= SIGHT_R * SIGHT_R) w += Wt[k]; }
+    if (v.geo) w = v.diskSum(v.unseenW, i, SIGHT_DISK);
+    else for (let k = 0; k < X.length; k++) { const dx = X[k] - x, dy = Y[k] - y; if (!v.sighted[k] && dx * dx + dy * dy <= SIGHT_R * SIGHT_R) w += Wt[k]; }
     g = this.invW * w / v.routeLen;
     this.sightMemo.set(i, g);
     return g;
@@ -646,6 +992,7 @@ export class Bot {
   wallGains() {
     const lane = this.m.lanes[this.slot];
     if (this.wallCache.fv === lane.flowVersion) return this.wallCache.gains;
+    if (this.geo) return this.layoutGains(lane);
     const base = spawnPath(lane.flow), blocked = lane.blocked.slice(), dist = new Int32Array(N);
     const gains = this.walls.map(w => {
       const left = w.tiles.filter(i => !blocked[i]);
@@ -658,11 +1005,51 @@ export class Bot {
     this.wallCache = { fv: lane.flowVersion, gains };
     return gains;
   }
+  // On a map layout a wall only lengthens the route once it is whole, and the plan's walls are long, so the bot works
+  // on a few at a time in the plan's order: every wall it has started (or that lost a tower to an attacker) and then
+  // the next unstarted ones, up to LAYOUT_OPEN open walls; a started wall that cannot take a tower just now, or only
+  // waits for its Elemental slot, does not hold the others up. Only those walls are measured: how much finishing each
+  // lengthens the route, on the legs whose current walk its missing tiles touch (the other legs cannot change); a wall
+  // that would cut a leg scores -1 and waits. Walls further down the plan get `open` 0 and are not built yet.
+  layoutGains(lane) {
+    const G = this.geo, v = this.me, blocked = lane.blocked.slice(), S = G.segs.length, now = this.m.time;
+    const busy = new Set();
+    for (const c of lane.creeps) if (!c.dead && !c.def.flying) busy.add(lane.tileOf(c));
+    const measure = (left) => {
+      let touch = 0; for (const i of left) touch |= v.marks[i];
+      if (!touch) return 0;
+      for (const i of left) blocked[i] = 1;
+      let gain = 0;
+      for (let k = 0; k < S && gain >= 0; k++) if (touch & (1 << (k & 31))) { const l = G.segLen(blocked, k); gain = l === Infinity ? -1 : gain + l - v.segL[k]; }
+      for (const i of left) blocked[i] = 0;
+      return gain < 0 ? -1 : gain;
+    };
+    const gains = this.walls.map(w => ({ left: w.tiles.filter(i => !blocked[i]), gain: 0, open: 0 }));
+    let open = 0;
+    this.walls.forEach((w, wi) => {
+      const g = gains[wi];
+      if (!g.left.length || g.left.length === w.tiles.length) return;
+      g.gain = measure(g.left);
+      if (g.gain < 0) return;
+      g.open = 1;
+      if (g.left.some(i => !this.eslots.has(i) && !busy.has(i) && !((this.retry.get(i) || 0) > now))) open++;
+    });
+    for (let wi = 0; wi < this.walls.length && open < LAYOUT_OPEN; wi++) {
+      const g = gains[wi];
+      if (g.open || g.left.length !== this.walls[wi].tiles.length) continue;
+      g.gain = measure(g.left);
+      if (g.gain < 0) continue;
+      g.open = 1; open++;
+    }
+    this.wallCache = { fv: lane.flowVersion, gains };
+    return gains;
+  }
+  tileOfCreep(c) { return this.geo ? this.m.lanes[this.slot].tileOf(c) : tileOf(c); }
   defenseCandidates(p) {
     const m = this.m, cfg = this.cfg, lane = m.lanes[this.slot], v = this.me, now = m.time, out = [];
     // creep tiles (no building on a ground creep)
     const busy = new Set();
-    for (const c of lane.creeps) if (!c.dead && !c.def.flying) busy.add(tileOf(c));
+    for (const c of lane.creeps) if (!c.dead && !c.def.flying) busy.add(this.tileOfCreep(c));
     // maze walls: damage gained from a longer path, shared over the wall's missing towers, plus the tower itself
     const gains = this.wallGains();
     let kpGround = 0;
@@ -671,6 +1058,7 @@ export class Bot {
     this.walls.forEach((w, wi) => {
       const g = gains[wi]; total += w.tiles.length; built += w.tiles.length - g.left.length;
       if (!g.left.length || g.gain < 0) return;
+      if (this.geo && !g.open) return;   // a map layout: only the walls being worked on
       const pathValue = kpGround * g.gain / Math.max(1, v.path) / g.left.length;
       for (const i of g.left) {
         if (busy.has(i) || (this.retry.get(i) || 0) > now) continue;
@@ -685,7 +1073,7 @@ export class Bot {
     let bestUp = 0;
     for (const t of lane.towers) {
       if (t.building || t.sellAt !== undefined || !t.def.upgrades.length) continue;
-      const i = t.r * COLS + t.c, s = this.bestStep(t, i);
+      const i = t.r * this.cols + t.c, s = this.bestStep(t, i);
       if (!s || !(s.score > 0)) continue;
       out.push({ kind: 'upgrade', t, id: s.id, cost: s.cost, score: s.score });
       if (s.score > bestUp) bestUp = s.score;
@@ -696,9 +1084,9 @@ export class Bot {
       this.lastSwapLook = now;
       let best = null;
       for (const t of lane.towers) {
-        if (t.building || t.sellAt !== undefined || t.def.value > 1200 || !this.templateTiles.has(t.r * COLS + t.c)) continue;
+        if (t.building || t.sellAt !== undefined || t.def.value > 1200 || !this.templateTiles.has(t.r * this.cols + t.c)) continue;
         if (rootOf(t.def.id) === ELEMENTAL) continue;
-        const i = t.r * COLS + t.c, x = t.x, y = t.y;
+        const i = t.r * this.cols + t.c, x = t.x, y = t.y;
         let near = false;
         for (const c of lane.creeps) if (!c.def.flying && Math.abs(c.x - x) < 3 && Math.abs(c.y - y) < 3) { near = true; break; }
         if (near) continue;
@@ -736,10 +1124,12 @@ export class Bot {
       return;
     }
     const top = list[0].score, defIncome = Math.max(25, p.income) * this.share;
-    let acts = 0, saving = false;
+    const maxBuilds = this.geo ? LAYOUT_BUILDS : Infinity;
+    let acts = 0, builds = 0, saving = false;
     const usedTowers = new Set();
     for (const c of list) {
       if (acts >= cfg.maxActions) break;
+      if (c.kind === 'build' && builds >= maxBuilds) continue;
       if (c.t && usedTowers.has(c.t)) continue;
       if (saving && c.score < top * 0.6) break;
       const avail = this.defAcc - (c.kind === 'build' && this.prefer.has(c.i) ? 0 : reserve);
@@ -750,9 +1140,9 @@ export class Bot {
       }
       let r;
       if (c.kind === 'build') {
-        r = this.cmd({ type: 'build', id: c.id, c: c.i % COLS, r: Math.floor(c.i / COLS) });
+        r = this.cmd({ type: 'build', id: c.id, c: c.i % this.cols, r: Math.floor(c.i / this.cols) });
         if (!r.ok) { this.retry.set(c.i, m.time + (r.why && r.why.includes('creep') ? 1.5 : 10)); continue; }
-        this.stats.builds++; this.prefer.delete(c.i);
+        this.stats.builds++; this.prefer.delete(c.i); builds++;
       } else if (c.kind === 'upgrade') {
         r = this.cmd({ type: 'upgrade', tower: c.t.id, id: c.id });
         if (!r.ok) continue;
@@ -801,7 +1191,7 @@ export class Bot {
       const pKill = cfg.weak ? Math.min(1, kp / one) : 1;
       const roi = (inc * H - u.cost - u.copies * u.bounty * pKill) / u.cost;
       // ground creeps sent now would still be walking when the target's Creep Fix sweeps them
-      const walk = (u.flying ? EXIT_U : tv.path) * TT[ui];
+      const walk = (u.flying ? (tv.geo ? tv.geo.airLen : EXIT_U) : tv.path) * TT[ui];
       const fixed = cfg.fixAware && !u.air && fixIn < walk + 4;   // the Creep Fix kills what is targeted as ground
       opts.push({ id, u, ui, inc, kp, one, roi, st, fixed });
     }

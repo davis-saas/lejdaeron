@@ -29,9 +29,9 @@
 // Sprite entries (towers, props, terrain sprites, icons, portraits) keep their v2 fields (page, sx, sy, w, h, ax, ay in
 // manifest px) and get img and ss, the base image and its scale, for the console's own drawings (src(m) below).
 // Animations (creeps, tower attacks and idles, effects, water glints) are drawn per frame through art.at(page, sx, sy).
-import { LIGHT, BASE_SET, UP_SET, UP_CAP, UP_AT, upgrades } from './device.js?v=3947ef6d39d3';
+import { LIGHT, BASE_SET, UP_SET, UP_CAP, UP_AT, upgrades } from './device.js?v=fe51ba6c9e09';
 
-export const BUILD = '3947ef6d39d3';
+export const BUILD = 'fe51ba6c9e09';
 export const ROOT = 'assets/v2/';
 const V = BUILD || String(Date.now());
 const url = (path) => `${ROOT}${path}?v=${V}`;
@@ -47,7 +47,8 @@ const SECTIONS = ['towers', 'props', 'terrain', 'icons', 'portraits'];   // spri
 // main thread, its memory given back at once by close() when an upgrade is dropped) where the browser makes one from a
 // WebP blob, else an <img> after decode().
 const bitmaps = typeof createImageBitmap === 'function' && typeof fetch === 'function';
-async function loadImage(path, tries = 3) {
+// (also the map layouts' ground tiles, which src/client/world.js loads when a match on that map starts)
+export async function loadImage(path, tries = 3) {
   for (let i = 1; ; i++) {
     try {
       if (bitmaps) {

@@ -5,16 +5,16 @@
 // docs/SPEC-client.md lists, so it works the same on a live Match and on an online replica.
 // The build phase (docs/SPEC-ltw.md): a timer window counts down to the shrines opening, the Send and Arcade buttons say
 // why they wait, and every clock the console shows is the map's (match time minus the build phase).
-import { UI, ARMOR_NAME, ATK_NAME, kindName, specials, mapNote, placeTip, cardTipRect, keepLine } from '../ui.js?v=3947ef6d39d3';
-import { TOWERS, BUILD_ROOTS } from '../data/towers.js?v=3947ef6d39d3';
-import { LTW_UNITS, LTW_SHOPS, LTW_TECH, LTW_TECH_ORDER, LTW_TOWER_STATS, LTW_CHAT, LTW_CREEP_FIX, LTW_MESSAGES, LTW_RULES } from '../data/ltw.js?v=3947ef6d39d3';
-import { unitSpeed, missingTech, requiresText, techName, LANE_ROWS } from '../lane.js?v=3947ef6d39d3';
-import { TPS, prepWhy } from '../match.js?v=3947ef6d39d3';
-import { P, sx, sy } from '../render.js?v=3947ef6d39d3';
-import { laneDY, PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, clock, short, signed, botNamed } from './common.js?v=3947ef6d39d3';
-import { tipButton, heldClick, clickWord, phone } from './touch.js?v=3947ef6d39d3';
-import { src } from '../assets.js?v=3947ef6d39d3';
-import { pixelRatio } from '../device.js?v=3947ef6d39d3';
+import { UI, ARMOR_NAME, ATK_NAME, kindName, specials, mapNote, placeTip, cardTipRect, keepLine } from '../ui.js?v=fe51ba6c9e09';
+import { TOWERS, BUILD_ROOTS } from '../data/towers.js?v=fe51ba6c9e09';
+import { LTW_UNITS, LTW_SHOPS, LTW_TECH, LTW_TECH_ORDER, LTW_TOWER_STATS, LTW_CHAT, LTW_CREEP_FIX, LTW_MESSAGES, LTW_RULES } from '../data/ltw.js?v=fe51ba6c9e09';
+import { unitSpeed, missingTech, requiresText, techName, LANE_ROWS } from '../lane.js?v=fe51ba6c9e09';
+import { TPS, prepWhy } from '../match.js?v=fe51ba6c9e09';
+import { P, sx, sy } from '../render.js?v=fe51ba6c9e09';
+import { laneDY, PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, clock, short, signed, botNamed } from './common.js?v=fe51ba6c9e09';
+import { tipButton, heldClick, clickWord, phone } from './touch.js?v=fe51ba6c9e09';
+import { src } from '../assets.js?v=fe51ba6c9e09';
+import { pixelRatio } from '../device.js?v=fe51ba6c9e09';
 
 const $ = (id) => document.getElementById(id);
 export const GRID_KEYS = ['Q', 'W', 'E', 'R', 'A', 'S', 'D', 'F', 'Z', 'X', 'C', 'V'];
@@ -94,7 +94,7 @@ export class LtwHud extends UI {
     TABS.forEach((t, i) => {
       const b = document.createElement('button');
       b.className = 'cmd-tab' + (i === this.tab ? ' on' : '');
-      b.innerHTML = `${esc(t.name)}<span class="tab-n"></span>`; b.title = `${t.tip} (Tab cycles)`;
+      b.innerHTML = `${esc(t.name)}<span class="tab-n"></span>`; b.title = `${t.tip.replace('your lane', 'your ' + (this.mode.areaWord || 'lane'))} (Tab cycles)`;
       b.onclick = () => this.setTab(i);
       root.appendChild(b);
     });
@@ -430,7 +430,7 @@ export class LtwHud extends UI {
     let html = '<div class="bd-title" title="Fold or unfold the scoreboard"><b>Scoreboard</b><span class="bd-clock"></span><i class="bd-fold"></i></div><div class="bd-head"><span>Player</span><span>Lives</span><span>Income</span></div>';
     for (const s of w.ring) {
       const p = w.players[s];
-      html += `<div class="bd-row" data-slot="${s}" title="Show ${esc(p.name)}'s lane"><span class="nm"><i style="background:${PLAYER_HEX[s]}"></i>`
+      html += `<div class="bd-row" data-slot="${s}" title="Show ${esc(p.name)}'s ${this.mode.areaWord || 'lane'}"><span class="nm"><i style="background:${PLAYER_HEX[s]}"></i>`
         + `<b style="color:${PLAYER_TEXT[s]}">${esc(p.name)}</b><em></em><s class="xt" title="-onextra: this player's income grows by a tenth at every income tick">extra</s></span>`
         + '<span class="lv"></span><span class="in"></span></div>';
     }
@@ -529,13 +529,14 @@ export class LtwHud extends UI {
       const slot = this.mode.viewedSlot(), p = w.players[slot], lane = w.lanes[slot], to = w.next(slot);
       const mine = slot === this.me, cr = lane.creeps.length;
       key = `l${slot}:${p.lives}:${p.income}:${lane.towers.length}:${cr}:${p.alive}:${to}`;
-      html = `<h2>${mine ? 'Your lane' : esc(p.name) + "'s lane"}</h2>
+      const aw = this.mode.areaWord || 'lane';
+      html = `<h2>${mine ? 'Your ' + aw : esc(p.name) + "'s " + aw}</h2>
         <div class="tier"><i class="swatch" style="background:${PLAYER_HEX[slot]}"></i>${esc(p.name)} · ${p.kind === 'bot' ? `Computer, ${DIFF_NAME[p.difficulty] || ''}` : 'Player'}${!p.alive ? (p.label ? ' · ' + esc(p.label.toLowerCase()) : p.left ? ' · left the game' : ' · eliminated') : ''}</div>
         <div class="stats">
           <div><span>Lives</span><b>${p.alive ? p.lives : 'out'}</b></div>
           <div><span>Income</span><b>${p.alive ? p.income : '–'}</b></div>
           <div><span>Towers</span><b>${lane.towers.length}</b></div>
-          <div><span>Creeps in lane</span><b>${cr}</b></div>
+          <div><span>Creeps in ${aw}</span><b>${cr}</b></div>
           ${mine ? `<div><span>Gold</span><b>${Math.floor(p.gold)}</b></div>` : ''}
           <div><span>Sends to</span><b style="color:${to !== null && to !== slot ? PLAYER_TEXT[to] : 'inherit'}">${to !== null && to !== slot && p.alive ? esc(w.players[to].name) : '–'}</b></div>
         </div>`;
@@ -590,36 +591,39 @@ export class LtwHud extends UI {
     if (!c.width || !c.height) return;
     const w = this.mode.world, order = this.mode.order, n = order.length, x = c.getContext('2d');
     const alive = order.map(s => (w.players[s].alive ? 1 : 0)).join('');
-    const key = `${c.width}x${c.height}:${alive}:${this.r.cache ? this.r.cache.version : 0}`;
+    const key = `${c.width}x${c.height}:${alive}:${this.r.cache ? this.r.cache.version : 0}:${this.r.version || 0}`;
     if (key !== this.mmKey) { this.mmBase = this.r.miniBase(w, order, c.width, c.height); this.mmKey = key; }
     x.setTransform(1, 0, 0, 1, 0, 0);
     x.drawImage(this.mmBase, 0, 0);
-    const [X0, Y0, X1, Y1] = this.r.worldRect(n), kx = c.width / (X1 - X0), ky = c.height / (Y1 - Y0);
-    const tw = Math.max(1.5, P * kx), th = Math.max(1.5, (sy(1) - sy(0)) * ky * 0.9);
+    // (the renderer maps world px to the panel: the lanes stretched, a map layout's world with its aspect kept)
+    const mm = this.r.miniMap(c.width, c.height, n), { X0, Y0, kx, ky, ox, oy } = mm;
+    const tw = Math.max(1.5, P * kx), th = Math.max(1.5, (sy(1) - sy(0)) * ky * 0.9), d = (mm.dot || 3) * dpr;
     order.forEach((slot, i) => {
-      const lane = w.lanes[slot], dy = laneDY(i) - Y0;
+      const lane = w.lanes[slot];
       x.fillStyle = PLAYER_HEX[slot];
-      for (const t of lane.towers) x.fillRect((sx(t.c) - X0) * kx, (dy + sy(t.r)) * ky, tw, th);
+      for (const t of lane.towers) { const [X, Y] = this.r.areaXY(slot, t.c, t.r, i); x.fillRect(ox + (X - X0) * kx, oy + (Y - Y0) * ky, tw, th); }
       let last = -1;
       for (const k of lane.creeps) {
         if (k.owner !== last) { x.fillStyle = PLAYER_HEX[k.owner] || '#fff'; last = k.owner; }
-        x.fillRect((sx(k.x) - X0) * kx - 1.5 * dpr, (dy + sy(k.y)) * ky - 1.5 * dpr, 3 * dpr, 3 * dpr);
+        const [X, Y] = this.r.areaXY(slot, k.x, k.y, i);
+        x.fillRect(ox + (X - X0) * kx - d / 2, oy + (Y - Y0) * ky - d / 2, d, d);
       }
     });
-    // your lane and the camera
-    const mi = order.indexOf(this.me);
-    if (mi >= 0) {
+    // your lane (or area) and the camera
+    const mi = order.indexOf(this.me), box = mi >= 0 ? this.r.miniArea(this.me, mm, mi, c.width, dpr) : null;
+    if (box) {
       x.strokeStyle = 'rgba(255,216,74,0.85)'; x.lineWidth = dpr;
-      x.strokeRect(0.5 * dpr, (laneDY(mi) + sy(-0.2) - Y0) * ky, c.width - dpr, (sy(LANE_ROWS + 0.2) - sy(-0.2)) * ky);
+      x.strokeRect(box[0], box[1], box[2], box[3]);
     }
     const [vx0, vy0, vx1, vy1] = this.mode.cam.rect();
     x.strokeStyle = 'rgba(255,255,255,0.9)'; x.lineWidth = dpr;
-    x.strokeRect(Math.round((vx0 - X0) * kx) + 0.5, Math.round((vy0 - Y0) * ky) + 0.5, Math.round((vx1 - vx0) * kx) - 1, Math.round((vy1 - vy0) * ky) - 1);
+    x.strokeRect(Math.round(ox + (vx0 - X0) * kx) + 0.5, Math.round(oy + (vy0 - Y0) * ky) + 0.5, Math.round((vx1 - vx0) * kx) - 1, Math.round((vy1 - vy0) * ky) - 1);
   }
   // minimap css px -> logical world px
   minimapToWorld(mx, my) {
-    const r = this.mm.getBoundingClientRect(), [X0, Y0, X1, Y1] = this.r.worldRect(this.mode.order.length);
-    return { X: X0 + (mx / Math.max(1, r.width)) * (X1 - X0), Y: Y0 + (my / Math.max(1, r.height)) * (Y1 - Y0) };
+    const r = this.mm.getBoundingClientRect(), c = this.mm, q = c.width / Math.max(1, r.width);
+    const { X0, Y0, kx, ky, ox, oy } = this.r.miniMap(c.width, c.height, this.mode.order.length);
+    return { X: X0 + (mx * q - ox) / kx, Y: Y0 + (my * q - oy) / ky };
   }
 
   // ---------------------------------------------------------------- messages
@@ -647,7 +651,7 @@ export class LtwHud extends UI {
       }
       case 'eliminated': {
         const by = e.by !== null && e.by !== undefined ? e.by : null;
-        if (e.slot === me) this.announce(kicked(me) ? 'You were kicked' : 'You are out', by !== null ? `${name(by)} took your last life` : kicked(me) ? '' : 'Your lane has fallen');
+        if (e.slot === me) this.announce(kicked(me) ? 'You were kicked' : 'You are out', by !== null ? `${name(by)} took your last life` : kicked(me) ? '' : `Your ${this.mode.areaWord || 'lane'} has fallen`);
         else this.announce(`${name(e.slot)} is out`, kicked(e.slot) ? 'Kicked' : e.reason === 'left' ? 'Left the game' : by !== null ? `${by === me ? 'You' : name(by)} took the last life` : '');
         this.message(`${who(e.slot)} has been eliminated${by !== null ? ` by ${who(by)}` : ''}.`, '#e6dcc6');
         break;
@@ -667,7 +671,7 @@ export class LtwHud extends UI {
         if (x.el.isConnected && PLAYER_TEXT[slot]) x.el.querySelector('b.nm').style.color = PLAYER_TEXT[slot];
         break;
       }
-      case 'creepfix': if (e.lane === me && e.killed > 0) this.message(`Creep Fix cleared <b>${e.killed}</b> creep${e.killed === 1 ? '' : 's'} from your lane.`, '#d9c48c'); break;
+      case 'creepfix': if (e.lane === me && e.killed > 0) this.message(`Creep Fix cleared <b>${e.killed}</b> creep${e.killed === 1 ? '' : 's'} from your ${this.mode.areaWord || 'lane'}.`, '#d9c48c'); break;
       case 'left': if (!kicked(e.slot)) this.message(`${who(e.slot)} has left the game.`, '#e6dcc6'); break;
       case 'rejoined': this.message(`${who(e.slot)} is back in the game.`, '#e6dcc6'); break;
       case 'kicked': this.message(`${who(e.slot)} was kicked by ${who(e.by)}.`, '#ffb08a'); break;
@@ -696,7 +700,7 @@ export class LtwHud extends UI {
     const p = this.mode.world.players[this.me], period = LTW_CREEP_FIX.periods[String(this.me)];
     if (!p || !p.alive || !period) return esc(text);
     const k = Math.round(mapTime(this.mode.world, at) * TPS), T = Math.round(period * TPS), left = Math.round(((Math.floor(k / T) + 1) * T - k) / TPS);
-    return `<b>${esc(text)}</b> <span class="note">· Creep Fix clears your lane in ${left < 60 ? left + ' seconds' : clock(left)}</span>`;
+    return `<b>${esc(text)}</b> <span class="note">· Creep Fix clears your ${this.mode.areaWord || 'lane'} in ${left < 60 ? left + ' seconds' : clock(left)}</span>`;
   }
   // "<name> has stolen 1 life from you." / "You have stolen 1 life from <name>": the name, where the map's template puts
   // it, in its player's colour. Names need not be unique ('Computer (Hard)'), so a name that is not gets its colour

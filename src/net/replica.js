@@ -13,13 +13,14 @@
 // player may do). world.tech(slot) and world.arcade(slot) run the engine's own Match code on the mirrored state, so their
 // reasons read exactly as the host's. The build phase: the phase comes in the frames and its length in START's options;
 // world.prepLeft and the shop and Arcade countdowns run on the host's clock, playTime and incomeTimer on world.time.
-import { Lane, tileIndex } from '../lane.js?v=3947ef6d39d3';
-import { TOWERS } from '../data/towers.js?v=3947ef6d39d3';
-import { LTW_UNITS, LTW_SHOPS, LTW_RULES, LTW_ARCADE } from '../data/ltw.js?v=3947ef6d39d3';
-import { TILE } from '../field.js?v=3947ef6d39d3';
-import { Match, TPS, PREP_TIME, PREP_MAX } from '../match.js?v=3947ef6d39d3';
-import * as P from './protocol.js?v=3947ef6d39d3';
-import { NET_TICKS, OTHER_TICKS } from './config.js?v=3947ef6d39d3';
+import { Lane } from '../lane.js?v=fe51ba6c9e09';
+import { isMapId, layoutFor, layoutById } from '../maps.js?v=fe51ba6c9e09';
+import { TOWERS } from '../data/towers.js?v=fe51ba6c9e09';
+import { LTW_UNITS, LTW_SHOPS, LTW_RULES, LTW_ARCADE } from '../data/ltw.js?v=fe51ba6c9e09';
+import { TILE } from '../field.js?v=fe51ba6c9e09';
+import { Match, TPS, PREP_TIME, PREP_MAX } from '../match.js?v=fe51ba6c9e09';
+import * as P from './protocol.js?v=fe51ba6c9e09';
+import { NET_TICKS, OTHER_TICKS } from './config.js?v=fe51ba6c9e09';
 
 const { F, LB, CM, CF, EV } = P;
 const FAR = 1e9;                          // "until further notice" for slowUntil and stunUntil
@@ -175,8 +176,8 @@ export class Replica {
   // Puts the mirrored towers into the lane's grid and rebuilds its flow field (what Lane.build and sell do).
   mirror(lane) {
     lane.towers = [...lane.byId.values()].sort((a, b) => a.id - b.id);
-    lane.occupied.clear(); lane.blocked.fill(0);
-    for (const t of lane.towers) { const i = tileIndex(t.c, t.r); lane.occupied.set(i, t); lane.blocked[i] = 1; }
+    lane.occupied.clear(); lane.resetBlocked();
+    for (const t of lane.towers) { const i = lane.index(t.c, t.r); lane.occupied.set(i, t); lane.blocked[i] = 1; }
     lane.towersChanged();
   }
   creeps(lane, r, tick) {
@@ -210,6 +211,7 @@ export class Replica {
       out.push(c);
     }
     while (oi < old.length) this.creepGone(lane, old[oi++], tick);
+    for (const c of out) c.leg = c.qf >> P.CF_LEG_SHIFT;   // the newest leg, as the host's placement checks use it
     lane.tracked = out; lane.lastUpdate = tick;
   }
   creepGone(lane, c, tick) { if (c.goneTick === null || c.goneTick > tick) c.goneTick = tick; }
@@ -430,7 +432,12 @@ class World {
     this.time = 0; this.tick = 0; this.me = start.you;
     const o = start.options && typeof start.options === 'object' ? start.options : {};
     const prep = typeof o.prep === 'number' && o.prep >= 0 && o.prep <= PREP_MAX ? o.prep : PREP_TIME;
-    this.options = { extra: typeof o.extra === 'boolean' ? o.extra : LTW_RULES.extra, prep };
+    // the map (docs/SPEC-ltw.md Map layouts): every lane is built on the layout START names for its slot, which must be
+    // the one this build has for that slot of that map (DATA_SIG already matched the layouts themselves)
+    const map = o.map === undefined ? 'ltw' : o.map;
+    if (!isMapId(map)) throw new Error('This game is played on a map this page does not have.');
+    this.map = map;
+    this.options = { extra: typeof o.extra === 'boolean' ? o.extra : LTW_RULES.extra, prep, map };
     this.prepTicks = Math.round(prep * TPS);
     this.phase = this.prepTicks > 0 ? 'prep' : 'playing'; this.winner = null;   // until the first frame says
     this.ring = start.ring.slice();
@@ -442,7 +449,14 @@ class World {
         wisps: LTW_RULES.startWisps, alive: true, left: false, kills: 0, eliminatedBy: null, eliminatedAt: null,
         tech: [], kicked: false, training: [] };
     }
-    for (const s of this.ring) this.lanes[s] = replicaLane(s, this.players[s]);
+    this.layouts = {};
+    const named = start.layouts && typeof start.layouts === 'object' ? start.layouts : {};
+    for (const s of this.ring) {
+      const L = layoutFor(map, s), id = named[s];
+      if (id !== undefined && layoutById(id) !== L) throw new Error('This game is played on a map this page does not have.');
+      this.layouts[s] = L;
+      this.lanes[s] = replicaLane(s, this.players[s], L);
+    }
   }
   get ticks() { return Math.floor(this.tick); }
   // As the Match's: the map's clock (on world.time, negative in the build phase), and what the phase has left on the
@@ -490,8 +504,8 @@ class World {
 }
 
 // A real Lane, used as the mirror of the host's: its towers are set by the replica, never built here.
-function replicaLane(slot, player) {
-  const lane = new Lane({ slot, player });
+function replicaLane(slot, player, layout) {
+  const lane = new Lane({ slot, player, layout });
   // period: seconds between this lane's creep updates, as the host last said; the lane's clock stays that far (plus
   // jitter) behind the host so there is always a newer sample to move towards
   Object.assign(lane, { byId: new Map(), grave: new Map(), towerVer: 0, tracked: [], creepById: new Map(), pending: [],
@@ -504,7 +518,7 @@ function newCreep(id, def, owner, tick) {
   return { id, def, owner, x: 0, y: 0, dirx: 1, diry: 0, hp: def.hp, maxHp: def.hp, slowPct: 0, slowUntil: 0, auraSlow: 0,
     poisons: NO_POISON, stunUntil: 0, walk: Math.random() * 10, dead: false, seen: true,
     attacking: null, firedAt: 0, reviving: false, reviveAt: null, moveBonus: 0, atkBonus: 0, dmgBonus: 0, regenBonus: 0, regenPct: 0,
-    qx: 0, qy: 0, qh: P.HPQ, qf: CF.SEEN, qa: 0, ta: 0, bornTick: tick, goneTick: null,
+    qx: 0, qy: 0, qh: P.HPQ, qf: CF.SEEN, qa: 0, ta: 0, bornTick: tick, goneTick: null, leg: 0,
     _n: 0, _t: new Float64Array(SAMPLES), _x: new Float32Array(SAMPLES), _y: new Float32Array(SAMPLES), _h: new Uint16Array(SAMPLES),
     _f: new Uint16Array(SAMPLES), _a: new Float64Array(SAMPLES) };
 }

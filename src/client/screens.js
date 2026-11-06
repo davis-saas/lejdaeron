@@ -3,11 +3,11 @@
 // in index.html (#overlay: crest, h1, .ov-sub, #ov-body and #ov-foot with the main #ov-btn). The body scrolls when the
 // window is too short for it; the dialog's own buttons stay in view under it. On the menu screens the arrow keys move
 // between the cards and the mode buttons, Enter presses the one in focus and Esc goes back.
-import { PLAYER_HEX, PLAYER_TEXT, DIFFICULTIES, DIFF_NAME } from './common.js?v=3947ef6d39d3';
-import { LTW_COLORS, LTW_RULES } from '../data/ltw.js?v=3947ef6d39d3';
-import { LIGHT, capped, setCapped } from '../device.js?v=3947ef6d39d3';
-import { appHint, bindAppHint } from './app.js?v=3947ef6d39d3';
-import { MAPS, MAP, playable, previewUrl } from './maps.js?v=3947ef6d39d3';
+import { PLAYER_HEX, PLAYER_TEXT, DIFFICULTIES, DIFF_NAME } from './common.js?v=fe51ba6c9e09';
+import { LTW_COLORS, LTW_RULES } from '../data/ltw.js?v=fe51ba6c9e09';
+import { LIGHT, capped, setCapped } from '../device.js?v=fe51ba6c9e09';
+import { appHint, bindAppHint } from './app.js?v=fe51ba6c9e09';
+import { MAPS, MAP, playable, previewUrl, areaWord } from './maps.js?v=fe51ba6c9e09';
 
 const $ = (id) => document.getElementById(id);
 const box = () => document.querySelector('.ov-box');
@@ -15,7 +15,7 @@ const box = () => document.querySelector('.ov-box');
 export const TITLE = document.querySelector('.ov-box h1').textContent;
 const CREDIT = document.querySelector('.ov-credit') ? document.querySelector('.ov-credit').outerHTML : '';
 const SETUP_KEY = 'lejdaeron.vsComputer';
-const MAX_BOTS = 7;
+const MAX_BOTS = 7;   // the lane map's 8 players; a map layout has its own (maps.js maxPlayers)
 
 // screen({ title, sub, body, primary: { label, run, disabled }, wide, cls, back }) shows the dialog; buttons in `body`
 // are wired by the caller after it returns. cls: an extra class for the box (the lobby's is wider still). back: what Esc
@@ -146,14 +146,18 @@ export function mapScreen(m, { run, back }) {
 }
 
 // ---------------------------------------------------------------- vs Computer setup
-export function loadSetup() {
+// The bots are kept per map (the lane map under the old key, so a returning player's setup stays), cut to the map's seats.
+const setupKey = (map) => (!map || map === 'ltw' ? SETUP_KEY : `${SETUP_KEY}.${map}`);
+export const maxBots = (m) => Math.max(1, Math.min(MAX_BOTS, ((m && m.maxPlayers) || MAX_BOTS + 1) - 1));
+export function loadSetup(m = null) {
+  const max = maxBots(m), map = m ? m.id : 'ltw';
   try {
-    const s = JSON.parse(localStorage.getItem(SETUP_KEY) || 'null');
-    if (s && Array.isArray(s.bots) && s.bots.length >= 1 && s.bots.length <= MAX_BOTS) return { bots: s.bots.map(d => (DIFFICULTIES.includes(d) ? d : 'normal')) };
+    const s = JSON.parse(localStorage.getItem(setupKey(map)) || 'null');
+    if (s && Array.isArray(s.bots) && s.bots.length >= 1 && s.bots.length <= MAX_BOTS) return { map, bots: s.bots.slice(0, max).map(d => (DIFFICULTIES.includes(d) ? d : 'normal')) };
   } catch { /* storage blocked: use the default */ }
-  return { bots: ['normal'] };
+  return { map, bots: ['normal'] };
 }
-function saveSetup(setup) { try { localStorage.setItem(SETUP_KEY, JSON.stringify(setup)); } catch { /* not kept */ } }
+function saveSetup(setup) { try { localStorage.setItem(setupKey(setup.map), JSON.stringify({ bots: setup.bots })); } catch { /* not kept */ } }
 
 // The human is Red (slot 1); bots take slots 2, 3 and so on.
 export function slotsFor(setup) {
@@ -161,8 +165,9 @@ export function slotsFor(setup) {
     ...setup.bots.map((d, i) => ({ slot: i + 2, name: LTW_COLORS[i + 2], kind: 'bot', difficulty: d }))];
 }
 
-export function setupScreen({ start, back }) {
-  const setup = loadSetup();
+// m: the map (src/client/maps.js; Line Tower Wars' lane map by default). start gets { map, bots }.
+export function setupScreen({ start, back, map: m = null }) {
+  const setup = loadSetup(m), MAX = maxBots(m);
   let shown = false;
   const render = () => {
     const top = shown ? $('ov-body').scrollTop : 0;   // a change keeps the list where it was (it scrolls on a phone)
@@ -175,18 +180,18 @@ export function setupScreen({ start, back }) {
         <button class="rm" title="Remove this computer" ${setup.bots.length <= 1 ? 'disabled' : ''}>✕</button></div>`;
     });
     screen({
-      title: 'vs Computer', sub: 'Line Tower Wars', wide: true,
+      title: 'vs Computer', sub: m ? m.name : 'Line Tower Wars', wide: true,
       body: `<div class="setup">${rows}
           <div class="seat-tools">
-            <button class="wc-btn small" id="su-add" ${setup.bots.length >= MAX_BOTS ? 'disabled' : ''}>Add computer</button>
+            <button class="wc-btn small" id="su-add" ${setup.bots.length >= MAX ? 'disabled' : ''}>Add computer</button>
             <span class="diffs all"><em>All</em>${DIFFICULTIES.map(k => `<button data-d="${k}">${DIFF_NAME[k]}</button>`).join('')}</span>
           </div>
         </div>
         <p class="setup-note">Everyone starts with ${LTW_RULES.startGold} gold, ${LTW_RULES.startIncome} income and ${LTW_RULES.startLives} lives, and income is paid every
           ${LTW_RULES.incomeInterval} seconds. Sending creeps to the next player raises your income (a few of the strongest lower it). A creep
-          that gets through steals a life for its sender, then walks on into the next lane. The last player standing wins.</p>
+          that gets through steals a life for its sender, then walks on into the next ${areaWord(setup.map)}. The last player standing wins.</p>
         <div class="ov-actions"><button class="wc-btn small" id="su-back">Back</button></div>`,
-      primary: { label: 'Start', run: () => { saveSetup(setup); start({ bots: setup.bots.slice() }); } }, back,
+      primary: { label: 'Start', run: () => { saveSetup(setup); start({ map: setup.map, bots: setup.bots.slice() }); } }, back,
     });
     $('ov-body').scrollTop = top;
     for (const row of document.querySelectorAll('#ov-body .seat[data-i]')) {
@@ -195,7 +200,7 @@ export function setupScreen({ start, back }) {
       row.querySelector('.rm').onclick = () => { if (setup.bots.length > 1) { setup.bots.splice(i, 1); render(); } };
     }
     for (const b of document.querySelectorAll('#ov-body .diffs.all button')) b.onclick = () => { setup.bots = setup.bots.map(() => b.dataset.d); render(); };
-    $('su-add').onclick = () => { if (setup.bots.length < MAX_BOTS) { setup.bots.push(setup.bots[setup.bots.length - 1] || 'normal'); render(); } };
+    $('su-add').onclick = () => { if (setup.bots.length < MAX) { setup.bots.push(setup.bots[setup.bots.length - 1] || 'normal'); render(); } };
     $('su-back').onclick = back;
   };
   render();

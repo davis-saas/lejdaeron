@@ -2,8 +2,9 @@
 // Every message is one ArrayBuffer whose first byte is its type. Control messages (lobby, chat, commands and their
 // results) carry UTF-8 JSON after that byte; the state stream (FRAME), PING, PONG and WATCH are binary, little endian,
 // with LEB128 varints. Both sides index towers, units and tech buildings by their position in src/data and run lanes
-// of the same size, so DATA_SIG (a hash of those tables, the lane size and PROTO) must match or the host refuses the
-// join (a page of a build with 8-row lanes cannot play with one that has 9).
+// of the same size, so DATA_SIG (a hash of those tables, the lane size, every map layout (MAP_SIG) and PROTO) must match
+// or the host refuses the join (a page of a build with 8-row lanes cannot play with one that has 9). The map a match is
+// played on travels in START (options.map and layouts { slot: layout id }); frames do not change with it.
 //
 // A FRAME (host -> one client) is a delta against what that client already has:
 //   u8 FRAME, u8 flags (FULL, BOARD, SHOP, MEVENTS, PHASE, TECH, ARCADE), uv seq, u32 tick
@@ -23,7 +24,7 @@
 //     [CREEPS] u8 ticks between this lane's updates, uv n, the lane's whole creep list sorted by id: uv id delta,
 //              u8 mask (NEW, ABS, DELTA, HP, FLAGS, TARGET)
 //              NEW: u8 unit, u8 owner, num maxHp, u16 x, u16 y, u16 hp, uv flags   ABS: u16 x, u16 y
-//              DELTA: sv dx, sv dy   HP: u16   FLAGS: uv   TARGET: uv what it attacks (0 none, creep id * 2, tower
+//              DELTA: sv dx, sv dy   HP: u16   FLAGS: uv (CF bits, the leg above CF_LEG_SHIFT)   TARGET: uv what it attacks (0 none, creep id * 2, tower
 //              id * 2 + 1)   (x, y in 1/64 tile; hp as a fraction of maxHp x 65535)
 //              A creep the client had that is missing from the list is gone.
 //     [TSTATS] uv n, n x (uv id, uv hp, uv kills): towers whose hit points or kills changed (same cadence as creeps)
@@ -33,10 +34,11 @@
 // Joining: HELLO { v, data, name, nonce, token | rejoin } -> WELCOME { you, token, phase, proof } or ERROR { fatal,
 // message, proof }; a player with a rejoin token first sends { rejoin: true } without it and gets PROOF { proof }, then
 // sends the token. Every proof is the host's signature for that nonce (src/net/auth.js).
-import { TOWERS } from '../data/towers.js?v=3947ef6d39d3';
-import { LTW_UNITS, LTW_SHOPS, LTW_TECH_ORDER, LTW_RULES } from '../data/ltw.js?v=3947ef6d39d3';
+import { TOWERS } from '../data/towers.js?v=fe51ba6c9e09';
+import { LTW_UNITS, LTW_SHOPS, LTW_TECH_ORDER, LTW_RULES } from '../data/ltw.js?v=fe51ba6c9e09';
+import { MAP_SIG } from '../maps.js?v=fe51ba6c9e09';
 
-export const PROTO = 4;
+export const PROTO = 5;
 export const C = { HELLO: 1, LOBBY: 2, CMD: 3, WATCH: 4, PING: 5, RESYNC: 6, LEAVE: 7 };                  // client -> host
 export const H = { WELCOME: 16, LOBBY: 17, CHAT: 18, START: 19, FRAME: 20, RESULT: 21, PONG: 22, END: 23, ERROR: 24, PROOF: 25 };
 export const F = { FULL: 1, BOARD: 2, SHOP: 4, MEVENTS: 8, PHASE: 16, TECH: 32, ARCADE: 64 };             // frame flags
@@ -46,6 +48,9 @@ export const CM = { NEW: 1, ABS: 2, DELTA: 4, HP: 8, FLAGS: 16, TARGET: 32 };   
 // aura bonuses apply this tick (each bonus has one value in the data, so a bit carries it).
 export const CF = { SLOW: 1, STUN: 2, POISON: 4, PSLOW: 8, AURA: 16, SEEN: 32, REVIVE: 64,
   MOVE: 128, ATK: 256, DMG: 512, REGEN: 1024, RPCT: 2048 };
+// The bits above CF_LEG_SHIFT carry the creep's leg (the checkpoint it heads for on a map with checkpoints, 0 to 15), so
+// the replica's placement checks test the same goals as the host's.
+export const CF_LEG_SHIFT = 12;
 // Lane event codes. Creeps travel as refs (see writeEvents in host.js), "fix" numbers in 1/16 steps:
 //   shot: uv tower, ref target   impact: uv tower, ref creep, u16 x, u16 y   death: ref, num gold, u8 fix, u8 to
 //   leak, bash, reborn: ref   spawn: ref, ref from   build, upgrade, selling: uv tower   sell: uv tower, num gold
@@ -74,7 +79,7 @@ export const TECH_IDS = LTW_TECH_ORDER.slice();
 export const TECH_INDEX = Object.fromEntries(TECH_IDS.map((id, i) => [id, i]));
 function fnv(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
 export const DATA_SIG = fnv([PROTO, TOWER_IDS.join(','), UNIT_IDS.join(','), SOLD.join(','), TECH_IDS.join(','),
-  LTW_RULES.laneLength + 'x' + LTW_RULES.laneWidth].join('|'));
+  LTW_RULES.laneLength + 'x' + LTW_RULES.laneWidth, MAP_SIG].join('|'));
 
 const enc = new TextEncoder(), dec = new TextDecoder('utf-8', { fatal: false });
 

@@ -6,18 +6,20 @@
 // banner shows while the host doesn't answer. The lobby and the screens after a lost connection are src/client/online.js.
 // A finger plays it too (src/client/touch.js): taps, long presses for what hovering shows, one finger to pan, two to
 // pinch, and buttons over the view for the zoom and the jumps that F1 and F2 make.
-import { createLocalSession } from '../session_local.js?v=3947ef6d39d3';
-import { FX } from '../fx.js?v=3947ef6d39d3';
-import { P, sx, sy } from '../render.js?v=3947ef6d39d3';
-import { SIN, TOP } from '../level.js?v=3947ef6d39d3';
-import { LTW_UNITS, LTW_RULES, LTW_TECH } from '../data/ltw.js?v=3947ef6d39d3';
-import { Camera } from './camera.js?v=3947ef6d39d3';
-import { Gestures, isTouch, lastInput, clickWord } from './touch.js?v=3947ef6d39d3';
-import { LaneRenderer } from './lanes.js?v=3947ef6d39d3';
-import { LtwHud, TECH_TAB, mapClock } from './hud.js?v=3947ef6d39d3';
-import { screen, hideScreen, screenShown, slotsFor, settingsLine, bindSettings } from './screens.js?v=3947ef6d39d3';
-import { LIGHT, pixelRatio } from '../device.js?v=3947ef6d39d3';
-import { LANE_PITCH, LANE_X0, LANE_X1, LANE_Y0, LANE_Y1, laneDY, laneOrder, techArea, PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, ordinal, short, botNamed } from './common.js?v=3947ef6d39d3';
+import { createLocalSession } from '../session_local.js?v=fe51ba6c9e09';
+import { FX } from '../fx.js?v=fe51ba6c9e09';
+import { P, sx, sy } from '../render.js?v=fe51ba6c9e09';
+import { SIN, TOP } from '../level.js?v=fe51ba6c9e09';
+import { LTW_UNITS, LTW_RULES, LTW_TECH } from '../data/ltw.js?v=fe51ba6c9e09';
+import { Camera } from './camera.js?v=fe51ba6c9e09';
+import { Gestures, isTouch, lastInput, clickWord } from './touch.js?v=fe51ba6c9e09';
+import { LaneRenderer } from './lanes.js?v=fe51ba6c9e09';
+import { WorldRenderer, worldPlan } from './world.js?v=fe51ba6c9e09';
+import { mapOf, areaWord } from './maps.js?v=fe51ba6c9e09';
+import { LtwHud, TECH_TAB, mapClock } from './hud.js?v=fe51ba6c9e09';
+import { screen, hideScreen, screenShown, slotsFor, settingsLine, bindSettings } from './screens.js?v=fe51ba6c9e09';
+import { LIGHT, pixelRatio } from '../device.js?v=fe51ba6c9e09';
+import { LANE_PITCH, LANE_X0, LANE_X1, LANE_Y0, LANE_Y1, laneDY, laneOrder, techArea, PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, ordinal, short, botNamed } from './common.js?v=fe51ba6c9e09';
 
 const $ = (id) => document.getElementById(id);
 const PAN = 1100;          // css px per second for the arrow keys and the screen edges
@@ -33,13 +35,13 @@ const LOST_WAIT = 1000;    // ms a tower of mine found gone waits for its 'destr
 const REPLY_WAIT = 1500;   // ms the answer to a chat command waits for the chat line itself to show (online)
 
 // The menu's help: a touch screen shows its own lines and the ones for everyone, not the keys (style.css)
-const keysHelp = (online) => `<ul class="ov-keys">
-  <li class="touch-keys">On a touch screen: tap a button or a unit. To build, tap a spot in your lane, then tap it again; always leave the creeps a path. Drag to move the view, pinch to zoom, hold a button or a unit for its details. The buttons at the edge of the view zoom and show your lane and the lane your creeps go to.</li>
-  <li class="mouse-keys"><b>Q</b> <b>W</b> <b>E</b> build Archer, Sharp or Elemental towers in your lane. <b>Shift</b> (or the Keep building button) keeps building. Always leave the creeps a path.</li>
+const keysHelp = (online, area = 'lane') => `<ul class="ov-keys">
+  <li class="touch-keys">On a touch screen: tap a button or a unit. To build, tap a spot in your ${area}, then tap it again; always leave the creeps a path. Drag to move the view, pinch to zoom, hold a button or a unit for its details. The buttons at the edge of the view zoom and show your ${area} and the ${area} your creeps go to.</li>
+  <li class="mouse-keys"><b>Q</b> <b>W</b> <b>E</b> build Archer, Sharp or Elemental towers in your ${area}. <b>Shift</b> (or the Keep building button) keeps building. Always leave the creeps a path.</li>
   <li class="mouse-keys">Select a tower for its upgrades. <b>X</b> sells it.</li>
   <li class="mouse-keys"><b>Tab</b> switches between Build, the three shrines, Tech and the Arcade. The grid keys <b>Q W E R</b> / <b>A S D F</b> / <b>Z X C V</b> send creeps to the next player.</li>
   <li><b>Tech</b> turns a wisp into an element building, which unlocks tower upgrades. The <b>Arcade</b> sells lumber and trains more wisps.</li>
-  <li class="mouse-keys">Pan with the arrow keys, the screen edges or a right or middle drag, zoom with the wheel or the <b>+</b> <b>−</b> by the minimap. <b>Home</b> or <b>F1</b> shows your lane, <b>F2</b> the lane your creeps go to.</li>
+  <li class="mouse-keys">Pan with the arrow keys, the screen edges or a right or middle drag, zoom with the wheel or the <b>+</b> <b>−</b> by the minimap. <b>Home</b> or <b>F1</b> shows your ${area}, <b>F2</b> the ${area} your creeps go to.</li>
   <li class="mouse-keys"><b>Enter</b> opens the chat line. <b>-help</b> lists the chat commands: <b>-income</b>, <b>-destroy</b>, <b>-onextra</b>, <b>-offextra</b> and <b>-kick</b> <i>colour</i>.</li>
   <li class="touch-keys">The <b>Chat</b> button opens the chat line. <b>-help</b> lists the chat commands: <b>-income</b>, <b>-destroy</b>, <b>-onextra</b>, <b>-offextra</b> and <b>-kick</b> <i>colour</i>.</li>
   <li class="mouse-keys">${online ? '<b>F10</b> opens this menu. An online game has no pause.' : '<b>P</b> pauses, <b>1</b> <b>2</b> <b>3</b> set the speed, <b>F10</b> opens this menu.'}</li>
@@ -75,13 +77,23 @@ export class LtwMode {
   // setup: { bots: ['easy' | 'normal' | 'hard' | 'insane', ...] } from the vs Computer screen
   start(setup) {
     this.setup = setup;
-    this.attach(createLocalSession({ slots: slotsFor(setup) }));
+    this.attach(createLocalSession({ slots: slotsFor(setup), map: setup.map || 'ltw' }));
   }
   // Takes over the screen for a session that follows the session contract. online (vs Players, src/client/online.js):
   // { room, link, isHost, onEnd(info) }, onEnd called when the session ends for another reason than the match's end
   // (the host left, a kick, a lost connection), after this screen has stopped.
   attach(session, { online = null } = {}) {
-    this.renderer ||= new LaneRenderer(this.canvas, this.assets);
+    // the map: the lane map's stacked lanes, or a map layout drawn as one world (src/client/world.js)
+    const mapId = mapOf(session.world.map || (session.world.options && session.world.options.map)).id;
+    this.mapId = mapId; this.areaWord = areaWord(mapId); this.mapName = mapOf(mapId).name;
+    // the view buttons name the map's ground (lane, field or area)
+    for (const [id, text, key] of [['vt-home', `Your ${this.areaWord}`, 'F1'], ['vt-target', `The ${this.areaWord} your creeps go to`, 'F2']]) {
+      const b = $(id); if (b) { b.title = `${text} (${key})`; b.setAttribute('aria-label', text); }
+    }
+    this.lanes ||= new LaneRenderer(this.canvas, this.assets);
+    this.worlds ||= {};
+    this.renderer = mapId === 'ltw' ? this.lanes : (this.worlds[mapId] ||= new WorldRenderer(this.canvas, this.assets, worldPlan(mapId)));
+    this.isWorld = mapId !== 'ltw';
     this.session = session; this.me = session.me; this.online = online;
     this.watched = null; this.netInfo = null; this.lostSince = null; this.leaving = false; this.inMenu = false;
     const w = session.world, me = this.me;
@@ -89,9 +101,10 @@ export class LtwMode {
     this.index = new Map(this.order.map((s, i) => [s, i]));
     this.fxs = {};
     for (const s of this.order) this.fxs[s] = new FX({ lane: true, maxParts: MAX_FX_PARTS });
+    if (this.isWorld) this.renderer.setPlayers(this.order);
     this.inView = new Set();
     this.view = { me, target: null, feeder: null, sel: null, placing: null, hover: null, hoverTower: null, hoverSlot: null, shift: false,
-      keep: false, insets: INSETS, avoid: null, timer: null };
+      keep: false, insets: INSETS, avoid: null, timer: null, areaWord: this.areaWord };
     this.stats = { sent: 0, sentGold: 0, peakIncome: w.players[me] ? w.players[me].income : 0, out: [] };
     this.clock = 0; this.overT = 0; this.lastTime = w.time; this.outAt = null; this.shownOut = false; this.shownEnd = false;
     this.mine = new Map();        // my towers by id last frame: one that vanished destroyed is announced
@@ -100,13 +113,20 @@ export class LtwMode {
     this.said = [];               // my chat lines on their way: { reply, at } (a command's answer shows after its line)
     this.repeatAt = 0;
     this.msgLeft = -1;
-    this.cam = new Camera();
+    this.cam = this.isWorld ? new Camera((vw, vh) => worldLevels(this.renderer, vw, vh)) : new Camera();
     document.body.classList.add('ltw');
     $('msgs').innerHTML = '';
     this.fit(true);
-    // room above the first lane for the tree tops on its north border (the renderer fills it with a forest fringe)
-    this.cam.setBounds(sx(LANE_X0) - P, sy(LANE_Y0) - P * 1.7, sx(LANE_X1) + P, laneDY(this.order.length - 1) + sy(LANE_Y1) + P * 0.5);
-    this.cam.setLevel(1);
+    if (this.isWorld) {   // the whole map, its farthest level showing all of it (the bounds grow once the map's ground is in)
+      const r = this.renderer;
+      this.cam.setBounds(...r.camBounds());
+      r.ready.then(() => { if (this.renderer === r && this.session === session) { this.cam.setBounds(...r.camBounds()); this.hud.mmKey = ''; } });
+      this.cam.setLevel(this.cam.levels().indexOf(36));
+    } else {
+      // room above the first lane for the tree tops on its north border (the renderer fills it with a forest fringe)
+      this.cam.setBounds(sx(LANE_X0) - P, sy(LANE_Y0) - P * 1.7, sx(LANE_X1) + P, laneDY(this.order.length - 1) + sy(LANE_Y1) + P * 0.5);
+      this.cam.setLevel(1);
+    }
     this.zoomButtons();
     this.jumpTo(me, true);
     this.hud = new LtwHud(this);
@@ -132,7 +152,7 @@ export class LtwMode {
     $('btn-speed').onclick = () => this.setSpeed((this.session.speed || 1) % 3 + 1);
     this.roles();
     const to = this.view.target;
-    this.hud.announce('Line Tower Wars', to !== null ? `Build a maze. Your creeps go to ${w.players[to].name}.` : 'Build a maze.');
+    this.hud.announce(this.mapName, to !== null ? `Build a maze. Your creeps go to ${w.players[to].name}.` : 'Build a maze.');
     this.hud.message(lastInput() === 'touch' ? 'The <b>Menu</b> button has the controls.' : 'Press <b>F10</b> for the menu and the keys.', '#b9ad94');
     this.hud.refresh(true);
   }
@@ -176,7 +196,7 @@ export class LtwMode {
     if (!p.alive) return this.hud.error('You have been eliminated.');
     if (p.gold < def.cost) return this.hud.error('Not enough gold.');
     this.view.placing = def; this.view.sel = null; this.armed = null; this.canvas.classList.add('placing');
-    if (lastInput() === 'touch') this.hud.hint('Tap a spot in your lane, then tap it again to build.');
+    if (lastInput() === 'touch') this.hud.hint(`Tap a spot in your ${this.areaWord}, then tap it again to build.`);
     this.hover();
   }
   build(keep) {
@@ -271,8 +291,8 @@ export class LtwMode {
     const quit = !on ? 'Quit to menu' : on.isHost ? 'End the game' : 'Leave the game';
     this.inMenu = true;   // online there is no pause: Esc and F10 still close the menu
     screen({
-      title: local ? 'Paused' : 'Menu', sub: `${local ? 'vs Computer' : `vs Players · Room ${on ? on.room : ''}`} · ${this.world.phase === 'prep' ? 'build phase' : mapClock(this.world)}`,
-      body: `${settingsLine()}${keysHelp(!local)}${on ? `<p class="ov-note" id="ov-quit-note">${on.isHost ? 'Your browser runs this match: if you leave, it ends for everyone.' : `If you leave, your lane is out of the game. A dropped connection keeps your seat for ${LTW_RULES.reconnectGrace} seconds: open the invite link again to get back in.`}</p>` : ''}
+      title: local ? 'Paused' : 'Menu', sub: `${this.isWorld ? this.mapName + ' · ' : ''}${local ? 'vs Computer' : `vs Players · Room ${on ? on.room : ''}`} · ${this.world.phase === 'prep' ? 'build phase' : mapClock(this.world)}`,
+      body: `${settingsLine()}${keysHelp(!local, this.areaWord)}${on ? `<p class="ov-note" id="ov-quit-note">${on.isHost ? 'Your browser runs this match: if you leave, it ends for everyone.' : `If you leave, your ${this.areaWord} is out of the game. A dropped connection keeps your seat for ${LTW_RULES.reconnectGrace} seconds: open the invite link again to get back in.`}</p>` : ''}
         <div class="ov-actions">${local ? '<button class="wc-btn small" id="ov-restart">Restart</button>' : ''}<button class="wc-btn small" id="ov-quit">${quit}</button></div>`,
       primary: { label: 'Resume', run: () => this.resume() },
     });
@@ -311,13 +331,15 @@ export class LtwMode {
   jumpTo(slot, first = false) {
     const i = this.index.get(slot);
     if (i === undefined) return;
-    this.cam.center(first ? sx((LANE_X0 + LANE_X1) / 2) : this.cam.x, this.laneCenterY(i));
+    if (this.isWorld) { const c = this.renderer.areaCenter(slot); this.cam.center(c.X, c.Y); }
+    else this.cam.center(first ? sx((LANE_X0 + LANE_X1) / 2) : this.cam.x, this.laneCenterY(i));
     this.focus = slot;   // the lane asked for, even where the camera stops short of centring it (the first lane)
     this.hover();
   }
   // The lane last jumped to until the view is moved by hand, else the lane in the middle of the view.
   viewedSlot() {
     if (this.focus !== null) return this.focus;
+    if (this.isWorld) return this.renderer.slotAt(this.order, this.cam.x, this.cam.y);
     const yw = (this.cam.y / P - TOP) / SIN;
     const i = Math.max(0, Math.min(this.order.length - 1, Math.floor((yw - LANE_Y0) / LANE_PITCH)));
     return this.order[i];
@@ -545,7 +567,7 @@ export class LtwMode {
     if (!s) return;
     const w = this.world;
     if (s.o.def.tech) {   // a tech building: it stays while its owner has it (its spot moves up when one before it goes)
-      const spot = techArea(w.players[s.slot]).find(t => t.id === s.o.techId);
+      const spot = (this.isWorld ? this.renderer.techOf(w, s.slot) : techArea(w.players[s.slot])).find(t => t.id === s.o.techId);
       if (spot) { s.o.x = spot.x; s.o.y = spot.y; } else this.view.sel = null;
       return;
     }
@@ -589,9 +611,9 @@ export class LtwMode {
     if (this.online) this.onlineFrame();
 
     // lanes in view get effects; the others just drop their events
-    const [i0, i1] = this.renderer.visibleRange(cam, this.order.length);
+    const shown = new Set(this.renderer.inView(cam, this.order));
     for (let i = 0; i < this.order.length; i++) {
-      const slot = this.order[i], vis = i >= i0 && i <= i1;
+      const slot = this.order[i], vis = shown.has(i);
       if (!vis && this.inView.has(slot)) { this.fxs[slot].clear(); this.inView.delete(slot); }
       else if (vis) this.inView.add(slot);
     }
@@ -679,7 +701,7 @@ export class LtwMode {
   // a lane is in view; the name plates in turn keep out of the messages (view.avoid) and out from under the build
   // phase's timer window (view.timer: at the top left of an upright phone, lower down while the chat line is open).
   layoutMessages() {
-    const m = $('msgs'), left = Math.round(Math.max(MSG_LEFT, Math.min(this.renderer.vw * 0.4, this.cam.toScreen(sx(0.1), 0).x)));
+    const m = $('msgs'), left = this.isWorld ? MSG_LEFT : Math.round(Math.max(MSG_LEFT, Math.min(this.renderer.vw * 0.4, this.cam.toScreen(sx(0.1), 0).x)));
     if (left !== this.msgLeft) { this.msgLeft = left; m.style.left = left + 'px'; $('chat').style.left = left + 'px'; }
     this.view.avoid = m.childElementCount ? [m.offsetLeft, m.offsetTop, m.offsetLeft + m.offsetWidth, m.offsetTop + m.offsetHeight] : null;
     const t = $('prep-timer');
@@ -721,7 +743,7 @@ export class LtwMode {
     const by = p.eliminatedBy !== null && p.eliminatedBy !== undefined && w.players[p.eliminatedBy] ? w.players[p.eliminatedBy].name : null;
     const champ = w.winner !== null && w.players[w.winner] ? w.players[w.winner].name : null;
     const sub = won ? 'The last one standing' : final && champ ? `${champ} has won the game`
-      : !p.alive ? (by ? `${by} took your last life` : 'Your lane has fallen') : `${ordinal(place)} of ${n}`;
+      : !p.alive ? (by ? `${by} took your last life` : `Your ${this.areaWord} has fallen`) : `${ordinal(place)} of ${n}`;
     const rows = table.map((q, i) => {
       const res = q.slot === w.winner ? 'Winner' : q.alive ? `${q.lives} lives` : q.label ? esc(q.label) : q.left ? 'Left' : `Out at ${mapClock(w, q.eliminatedAt ?? w.time)}`;
       return `<div class="st-row${q.slot === me ? ' me' : ''}"><span class="st-place">${ordinal(i + 1)}</span><i class="sw" style="background:${PLAYER_HEX[q.slot]}"></i>`
@@ -757,6 +779,12 @@ export class LtwMode {
       b.classList.add('armed'); b.textContent = `${clickWord()} again to end the game`;
     };
   }
+}
+
+// A map layout's zoom levels (css px per tile, far to close): the whole map in the view, then the lane map's levels.
+function worldLevels(r, vw, vh) {
+  const [x0, y0, x1, y1] = r.worldRect(), fit = Math.max(2, Math.min(vw / ((x1 - x0) / P), vh / ((y1 - y0) / P)));
+  return [Math.min(fit, 20), ...[26, 36, 48, 62].filter(z => z > Math.min(fit, 20) * 1.15)];
 }
 
 function setHtml(e, html) { if (e.dataset.v !== html) { e.dataset.v = html; e.innerHTML = html; } }

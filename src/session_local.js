@@ -7,16 +7,19 @@
 //   s.command({ type: 'send', unit: 'n00E' }).then(r => r.ok || ui.error(r.why));
 //   s.command({ type: 'chat', text: '-destroy', towers: [id] });   // chat goes through match.command: 'chat' {slot, name, text}
 //   s.speed = 2; s.paused = true;
-import { Match, STEP } from './match.js?v=3947ef6d39d3';
-import { Bot } from './bot.js?v=3947ef6d39d3';
+//   createLocalSession({ map: 'gemtd', slots, seed })   // a map layout: Gem TD or Tropical Tower Wars
+import { Match, STEP } from './match.js?v=fe51ba6c9e09';
+import { Bot } from './bot.js?v=fe51ba6c9e09';
 
 const MAX_CATCHUP = 1.0;     // seconds of real time one timer call may make up (background tabs fire about once a second)
 const BUDGET = 40;           // ms of simulation per call; beyond it the match runs slower instead of freezing the page
 const MAX_EVENTS = 4000;     // events kept while nobody reads them (a hidden page has no animation frames)
 const IDLE = 100;            // ms without a tick() call before the timer steps the match itself
 
-export function createLocalSession({ slots, seed = randomSeed(), me = 1, options = {} } = {}) {
-  const match = new Match({ slots, seed, options });   // options: as Match's (the build phase is on by default)
+// map: 'ltw' (the lane map, the default), 'gemtd' or 'ttw' (docs/SPEC-ltw.md "Map layouts")
+export function createLocalSession({ slots, seed = randomSeed(), me = 1, options = {}, map = 'ltw' } = {}) {
+  // options: as Match's (the build phase is on by default); the lane map's Match is made exactly as before
+  const match = map && map !== 'ltw' ? new Match({ map, slots, seed, options }) : new Match({ slots, seed, options });
   const bots = slots.filter(s => s.kind === 'bot').map(s => new Bot(match, s.slot, s.difficulty || 'normal'));
   const handlers = {};
   const emit = (type, data) => { for (const fn of handlers[type] || []) fn(data); };
