@@ -5,16 +5,16 @@
 // docs/SPEC-client.md lists, so it works the same on a live Match and on an online replica.
 // The build phase (docs/SPEC-ltw.md): a timer window counts down to the shrines opening, the Send and Arcade buttons say
 // why they wait, and every clock the console shows is the map's (match time minus the build phase).
-import { UI, ARMOR_NAME, ATK_NAME, kindName, specials, mapNote, placeTip, cardTipRect, keepLine } from '../ui.js?v=fe51ba6c9e09';
-import { TOWERS, BUILD_ROOTS } from '../data/towers.js?v=fe51ba6c9e09';
-import { LTW_UNITS, LTW_SHOPS, LTW_TECH, LTW_TECH_ORDER, LTW_TOWER_STATS, LTW_CHAT, LTW_CREEP_FIX, LTW_MESSAGES, LTW_RULES } from '../data/ltw.js?v=fe51ba6c9e09';
-import { unitSpeed, missingTech, requiresText, techName, LANE_ROWS } from '../lane.js?v=fe51ba6c9e09';
-import { TPS, prepWhy } from '../match.js?v=fe51ba6c9e09';
-import { P, sx, sy } from '../render.js?v=fe51ba6c9e09';
-import { laneDY, PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, clock, short, signed, botNamed } from './common.js?v=fe51ba6c9e09';
-import { tipButton, heldClick, clickWord, phone } from './touch.js?v=fe51ba6c9e09';
-import { src } from '../assets.js?v=fe51ba6c9e09';
-import { pixelRatio } from '../device.js?v=fe51ba6c9e09';
+import { UI, ARMOR_NAME, ATK_NAME, kindName, specials, mapNote, placeTip, cardTipRect, keepLine } from '../ui.js?v=ea7a424f656d';
+import { TOWERS, BUILD_ROOTS } from '../data/towers.js?v=ea7a424f656d';
+import { LTW_UNITS, LTW_SHOPS, LTW_TECH, LTW_TECH_ORDER, LTW_TOWER_STATS, LTW_CHAT, LTW_CREEP_FIX, LTW_MESSAGES, LTW_RULES } from '../data/ltw.js?v=ea7a424f656d';
+import { unitSpeed, missingTech, requiresText, techName, LANE_ROWS } from '../lane.js?v=ea7a424f656d';
+import { TPS, prepWhy } from '../match.js?v=ea7a424f656d';
+import { P, sx, sy } from '../render.js?v=ea7a424f656d';
+import { laneDY, PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, clock, short, signed, botNamed } from './common.js?v=ea7a424f656d';
+import { tipButton, heldClick, clickWord, phone } from './touch.js?v=ea7a424f656d';
+import { src } from '../assets.js?v=ea7a424f656d';
+import { pixelRatio } from '../device.js?v=ea7a424f656d';
 
 const $ = (id) => document.getElementById(id);
 export const GRID_KEYS = ['Q', 'W', 'E', 'R', 'A', 'S', 'D', 'F', 'Z', 'X', 'C', 'V'];

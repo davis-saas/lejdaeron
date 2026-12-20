@@ -15,10 +15,10 @@
 // attack-move and stop to hit towers (and, where their weapon allows, other players' creeps); creeps carry their auras,
 // regeneration, reincarnation, evasion, hardened skin and the Phoenix's death damage; move speed follows the WC3
 // gameplay constants (150 to 400).
-import { TOWERS, BUILD_ROOTS } from './data/towers.js?v=fe51ba6c9e09';
-import { LTW_RULES, LTW_UNITS, LTW_TOWER_STATS, LTW_TECH, LTW_MESSAGES } from './data/ltw.js?v=fe51ba6c9e09';
-import { Field, BUILD_TIME, TILE, isAirTarget, typeFactor, armorFactor } from './field.js?v=fe51ba6c9e09';
-import { LANE_LAYOUT } from './maps.js?v=fe51ba6c9e09';
+import { TOWERS, BUILD_ROOTS } from './data/towers.js?v=ea7a424f656d';
+import { LTW_RULES, LTW_UNITS, LTW_TOWER_STATS, LTW_TECH, LTW_MESSAGES } from './data/ltw.js?v=ea7a424f656d';
+import { Field, BUILD_TIME, TILE, isAirTarget, typeFactor, armorFactor } from './field.js?v=ea7a424f656d';
+import { LANE_LAYOUT } from './maps.js?v=ea7a424f656d';
 
 // The lane map's grid (LANE_LAYOUT); a lane on another layout has its own cols and rows.
 export const LANE_COLS = LTW_RULES.laneLength;   // u: 44 tiles

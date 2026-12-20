@@ -6,20 +6,20 @@
 // banner shows while the host doesn't answer. The lobby and the screens after a lost connection are src/client/online.js.
 // A finger plays it too (src/client/touch.js): taps, long presses for what hovering shows, one finger to pan, two to
 // pinch, and buttons over the view for the zoom and the jumps that F1 and F2 make.
-import { createLocalSession } from '../session_local.js?v=fe51ba6c9e09';
-import { FX } from '../fx.js?v=fe51ba6c9e09';
-import { P, sx, sy } from '../render.js?v=fe51ba6c9e09';
-import { SIN, TOP } from '../level.js?v=fe51ba6c9e09';
-import { LTW_UNITS, LTW_RULES, LTW_TECH } from '../data/ltw.js?v=fe51ba6c9e09';
-import { Camera } from './camera.js?v=fe51ba6c9e09';
-import { Gestures, isTouch, lastInput, clickWord } from './touch.js?v=fe51ba6c9e09';
-import { LaneRenderer } from './lanes.js?v=fe51ba6c9e09';
-import { WorldRenderer, worldPlan } from './world.js?v=fe51ba6c9e09';
-import { mapOf, areaWord } from './maps.js?v=fe51ba6c9e09';
-import { LtwHud, TECH_TAB, mapClock } from './hud.js?v=fe51ba6c9e09';
-import { screen, hideScreen, screenShown, slotsFor, settingsLine, bindSettings } from './screens.js?v=fe51ba6c9e09';
-import { LIGHT, pixelRatio } from '../device.js?v=fe51ba6c9e09';
-import { LANE_PITCH, LANE_X0, LANE_X1, LANE_Y0, LANE_Y1, laneDY, laneOrder, techArea, PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, ordinal, short, botNamed } from './common.js?v=fe51ba6c9e09';
+import { createLocalSession } from '../session_local.js?v=ea7a424f656d';
+import { FX } from '../fx.js?v=ea7a424f656d';
+import { P, sx, sy } from '../render.js?v=ea7a424f656d';
+import { SIN, TOP } from '../level.js?v=ea7a424f656d';
+import { LTW_UNITS, LTW_RULES, LTW_TECH } from '../data/ltw.js?v=ea7a424f656d';
+import { Camera } from './camera.js?v=ea7a424f656d';
+import { Gestures, isTouch, lastInput, clickWord } from './touch.js?v=ea7a424f656d';
+import { LaneRenderer } from './lanes.js?v=ea7a424f656d';
+import { WorldRenderer, worldPlan } from './world.js?v=ea7a424f656d';
+import { mapOf, areaWord } from './maps.js?v=ea7a424f656d';
+import { LtwHud, TECH_TAB, mapClock } from './hud.js?v=ea7a424f656d';
+import { screen, hideScreen, screenShown, slotsFor, settingsLine, bindSettings } from './screens.js?v=ea7a424f656d';
+import { LIGHT, pixelRatio } from '../device.js?v=ea7a424f656d';
+import { LANE_PITCH, LANE_X0, LANE_X1, LANE_Y0, LANE_Y1, laneDY, laneOrder, techArea, PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, ordinal, short, botNamed } from './common.js?v=ea7a424f656d';
 
 const $ = (id) => document.getElementById(id);
 const PAN = 1100;          // css px per second for the arrow keys and the screen edges
@@ -99,7 +99,7 @@ export class LtwMode {
     const w = session.world, me = this.me;
     this.order = laneOrder(w, me);
     this.index = new Map(this.order.map((s, i) => [s, i]));
-    this.fxs = {};
+    this.clearFx(); this.fxs = {};
     for (const s of this.order) this.fxs[s] = new FX({ lane: true, maxParts: MAX_FX_PARTS });
     if (this.isWorld) this.renderer.setPlayers(this.order);
     this.inView = new Set();
@@ -156,6 +156,10 @@ export class LtwMode {
     this.hud.message(lastInput() === 'touch' ? 'The <b>Menu</b> button has the controls.' : 'Press <b>F10</b> for the menu and the keys.', '#b9ad94');
     this.hud.refresh(true);
   }
+  // Empties every lane's effects so their sheets leave the shared effect budget (src/fx.js ACTIVE). The FX stay usable.
+  clearFx() {
+    for (const f of Object.values(this.fxs || {})) f.clear();
+  }
   stop() {
     if (!this.active) return;
     this.active = false;
@@ -164,6 +168,7 @@ export class LtwMode {
     if (this.session) this.session.close();
     if (this.hud) { this.hud.hideTip(); this.hud.hint(''); }
     this.touch = null; this.armed = null;
+    this.clearFx();
     $('msgs').innerHTML = ''; $('msgs').style.left = ''; $('income-list').classList.remove('show');
     $('announce').classList.remove('show'); $('error').classList.remove('show'); $('net-banner').classList.remove('show');
     if ($('prep-timer')) $('prep-timer').classList.remove('show');

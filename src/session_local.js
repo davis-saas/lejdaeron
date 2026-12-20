@@ -8,8 +8,8 @@
 //   s.command({ type: 'chat', text: '-destroy', towers: [id] });   // chat goes through match.command: 'chat' {slot, name, text}
 //   s.speed = 2; s.paused = true;
 //   createLocalSession({ map: 'gemtd', slots, seed })   // a map layout: Gem TD or Tropical Tower Wars
-import { Match, STEP } from './match.js?v=fe51ba6c9e09';
-import { Bot } from './bot.js?v=fe51ba6c9e09';
+import { Match, STEP } from './match.js?v=ea7a424f656d';
+import { Bot } from './bot.js?v=ea7a424f656d';
 
 const MAX_CATCHUP = 1.0;     // seconds of real time one timer call may make up (background tabs fire about once a second)
 const BUDGET = 40;           // ms of simulation per call; beyond it the match runs slower instead of freezing the page

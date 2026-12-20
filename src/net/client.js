@@ -9,12 +9,12 @@
 //   '-onextra' works in the match, the seconds of build phase before the shrines open, and the map: 'ltw', 'gemtd' or
 //   'ttw' (src/maps.js; lobby.maxPlayers is its player count, and the host refuses to start with a seat past it))
 //   session.kind, .me, .world, .command(op) -> Promise<{ ok, why }>, .tick(realDt), .on(type, fn), .close()
-import { Replica } from './replica.js?v=fe51ba6c9e09';
-import { PREP_TIME, PREP_MAX } from '../match.js?v=fe51ba6c9e09';
-import { isMapId, mapPlayers } from '../maps.js?v=fe51ba6c9e09';
-import { newNonce, verify } from './auth.js?v=fe51ba6c9e09';
-import * as P from './protocol.js?v=fe51ba6c9e09';
-import * as CFG from './config.js?v=fe51ba6c9e09';
+import { Replica } from './replica.js?v=ea7a424f656d';
+import { PREP_TIME, PREP_MAX } from '../match.js?v=ea7a424f656d';
+import { isMapId, mapPlayers } from '../maps.js?v=ea7a424f656d';
+import { newNonce, verify } from './auth.js?v=ea7a424f656d';
+import * as P from './protocol.js?v=ea7a424f656d';
+import * as CFG from './config.js?v=ea7a424f656d';
 
 const { C, H } = P;
 const LEAVE_LINGER = 500;   // ms the link stays open after a LEAVE, so the host gets it

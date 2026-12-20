@@ -8,11 +8,11 @@
 // carries it (lobby.options.map, set with lobby.setOptions({ map })); the lobby has only the map's seats. The invite link
 // names it too (&map=..., which the netcode ignores), so the join screen shows it before the lobby answers.
 // Every name and chat line comes from other players: it is escaped before it goes into the page.
-import { screen, hideScreen, mapPicture, bindPictures } from './screens.js?v=fe51ba6c9e09';
-import { MAP, mapOf } from './maps.js?v=fe51ba6c9e09';
-import { PLAYER_HEX, PLAYER_TEXT, DIFFICULTIES, DIFF_NAME, esc } from './common.js?v=fe51ba6c9e09';
-import { LTW_COLORS, LTW_RULES } from '../data/ltw.js?v=fe51ba6c9e09';
-import { clickWord } from './touch.js?v=fe51ba6c9e09';
+import { screen, hideScreen, mapPicture, bindPictures } from './screens.js?v=ea7a424f656d';
+import { MAP, mapOf } from './maps.js?v=ea7a424f656d';
+import { PLAYER_HEX, PLAYER_TEXT, DIFFICULTIES, DIFF_NAME, esc } from './common.js?v=ea7a424f656d';
+import { LTW_COLORS, LTW_RULES } from '../data/ltw.js?v=ea7a424f656d';
+import { clickWord } from './touch.js?v=ea7a424f656d';
 
 const $ = (id) => document.getElementById(id);
 const NAME_KEY = 'lejdaeron.name';
@@ -22,7 +22,7 @@ const GRACE = LTW_RULES.reconnectGrace;
 const REJOIN_WAIT = 15;      // seconds a rejoin after a lost connection looks for the host (it answers at once if it is there)
 const TRY_OTHER_NETWORK = 'Some school, office and mobile networks block direct connections between browsers. If it keeps failing, try another network (a phone hotspot works).';
 let net = null;
-const loadNet = async () => (net ||= await import('../net/session.js?v=fe51ba6c9e09'));
+const loadNet = async () => (net ||= await import('../net/session.js?v=ea7a424f656d'));
 
 export class Online {
   // ltw: the LtwMode; menu(): back to the map picker; enterGame(): main's mode switch before the game screen takes over;

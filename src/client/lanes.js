@@ -4,14 +4,14 @@
 // unchanged. Per frame: the lane ground (cached at the current zoom, one canvas shared by every lane) for each lane in
 // view, then each lane's depth-sorted props, towers, creeps and tech area, then missiles, particles and bars, then the
 // name plates.
-import { Renderer, P, K, TK, sx, sy, hexA, drawFlame, arrived } from '../render.js?v=fe51ba6c9e09';
-import { SIN, TOP, TILE } from '../level.js?v=fe51ba6c9e09';
-import { SPAWN_U, EXIT_U, LANE_ROWS } from '../lane.js?v=fe51ba6c9e09';
-import { mulberry32 } from '../rng.js?v=fe51ba6c9e09';
-import { art, src } from '../assets.js?v=fe51ba6c9e09';
-import { pixelRatio, canvasScale, LIGHT } from '../device.js?v=fe51ba6c9e09';
-import { sheet, drawFrame, loopFrame } from '../sheets.js?v=fe51ba6c9e09';
-import { LANE_PITCH, LANE_X0, LANE_X1, LANE_Y0, LANE_Y1, BAND, laneDY, PLAYER_HEX, PLAYER_TEXT, techArea, botNamed } from './common.js?v=fe51ba6c9e09';
+import { Renderer, P, K, TK, sx, sy, hexA, drawFlame, arrived } from '../render.js?v=ea7a424f656d';
+import { SIN, TOP, TILE } from '../level.js?v=ea7a424f656d';
+import { SPAWN_U, EXIT_U, LANE_ROWS } from '../lane.js?v=ea7a424f656d';
+import { mulberry32 } from '../rng.js?v=ea7a424f656d';
+import { art, src } from '../assets.js?v=ea7a424f656d';
+import { pixelRatio, canvasScale, LIGHT } from '../device.js?v=ea7a424f656d';
+import { sheet, drawFrame, loopFrame } from '../sheets.js?v=ea7a424f656d';
+import { LANE_PITCH, LANE_X0, LANE_X1, LANE_Y0, LANE_Y1, BAND, laneDY, PLAYER_HEX, PLAYER_TEXT, techArea, botNamed } from './common.js?v=ea7a424f656d';
 
 // One band, logical px. The lane art may reach past the plazas (manifest.lane x0, x1: water beyond them); the
 // constructor takes its extent from the manifest.
@@ -613,9 +613,9 @@ export class LaneRenderer extends Renderer {
       const L = world.lanes[order[j]], ly = Y - laneDY(j);
       for (const k of L.creeps) {
         if (k.def.invisible && !L.visible(k)) continue;
-        const { X: cx, Y: cy } = this.creepCenter(k), L = this.look(k.def);
+        const { X: cx, Y: cy } = this.creepCenter(k), lk = this.look(k.def);
         const d = Math.hypot(X - cx, ly - cy);
-        if (d < Math.max(14, L.fw * L.k * 0.45) && d < bd) { bd = d; out.creep = k; out.creepSlot = order[j]; }
+        if (d < Math.max(14, lk.fw * lk.k * 0.45) && d < bd) { bd = d; out.creep = k; out.creepSlot = order[j]; }
       }
     }
     if (out.creep) return out;

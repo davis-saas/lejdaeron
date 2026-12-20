@@ -13,14 +13,14 @@
 // player may do). world.tech(slot) and world.arcade(slot) run the engine's own Match code on the mirrored state, so their
 // reasons read exactly as the host's. The build phase: the phase comes in the frames and its length in START's options;
 // world.prepLeft and the shop and Arcade countdowns run on the host's clock, playTime and incomeTimer on world.time.
-import { Lane } from '../lane.js?v=fe51ba6c9e09';
-import { isMapId, layoutFor, layoutById } from '../maps.js?v=fe51ba6c9e09';
-import { TOWERS } from '../data/towers.js?v=fe51ba6c9e09';
-import { LTW_UNITS, LTW_SHOPS, LTW_RULES, LTW_ARCADE } from '../data/ltw.js?v=fe51ba6c9e09';
-import { TILE } from '../field.js?v=fe51ba6c9e09';
-import { Match, TPS, PREP_TIME, PREP_MAX } from '../match.js?v=fe51ba6c9e09';
-import * as P from './protocol.js?v=fe51ba6c9e09';
-import { NET_TICKS, OTHER_TICKS } from './config.js?v=fe51ba6c9e09';
+import { Lane } from '../lane.js?v=ea7a424f656d';
+import { isMapId, layoutFor, layoutById } from '../maps.js?v=ea7a424f656d';
+import { TOWERS } from '../data/towers.js?v=ea7a424f656d';
+import { LTW_UNITS, LTW_SHOPS, LTW_RULES, LTW_ARCADE } from '../data/ltw.js?v=ea7a424f656d';
+import { TILE } from '../field.js?v=ea7a424f656d';
+import { Match, TPS, PREP_TIME, PREP_MAX } from '../match.js?v=ea7a424f656d';
+import * as P from './protocol.js?v=ea7a424f656d';
+import { NET_TICKS, OTHER_TICKS } from './config.js?v=ea7a424f656d';
 
 const { F, LB, CM, CF, EV } = P;
 const FAR = 1e9;                          // "until further notice" for slowUntil and stunUntil

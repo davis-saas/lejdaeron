@@ -17,13 +17,13 @@
 // lane as soon as they happen, the board (with tech and Arcade training), their own shop and Arcade stock and the match
 // events. Crowded lanes stream at a lower rate. A frame is a delta against what that player already has, so a player who
 // misses one asks for a full one.
-import { Match, STEP, TPS, PREP_TIME, PREP_MAX } from '../match.js?v=fe51ba6c9e09';
-import { Bot } from '../bot.js?v=fe51ba6c9e09';
-import { LTW_COLORS, LTW_RULES } from '../data/ltw.js?v=fe51ba6c9e09';
-import { isMapId, mapPlayers, MAP_NAMES } from '../maps.js?v=fe51ba6c9e09';
-import * as P from './protocol.js?v=fe51ba6c9e09';
-import * as CFG from './config.js?v=fe51ba6c9e09';
-import { NONCE_RE } from './auth.js?v=fe51ba6c9e09';
+import { Match, STEP, TPS, PREP_TIME, PREP_MAX } from '../match.js?v=ea7a424f656d';
+import { Bot } from '../bot.js?v=ea7a424f656d';
+import { LTW_COLORS, LTW_RULES } from '../data/ltw.js?v=ea7a424f656d';
+import { isMapId, mapPlayers, MAP_NAMES } from '../maps.js?v=ea7a424f656d';
+import * as P from './protocol.js?v=ea7a424f656d';
+import * as CFG from './config.js?v=ea7a424f656d';
+import { NONCE_RE } from './auth.js?v=ea7a424f656d';
 
 const { C, H, F, LB, CM, CF, EV } = P;
 export const LOCAL = 'local';

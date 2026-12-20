@@ -1,11 +1,11 @@
 // Classic Warcraft TD rules. Tower, creep and economy numbers come from Line Tower Wars 45 (see tools/gen_ltw.py).
 // The combat itself (towers, creeps, missiles, damage, buffs, events) is the shared core in src/field.js; this file adds
 // the snake road, the level-by-level waves, the income timer, lives and the build grid.
-import { TOWERS, BUILD_ROOTS } from './data/towers.js?v=fe51ba6c9e09';
-import { CREEPS } from './data/creeps.js?v=fe51ba6c9e09';
-import { RULES } from './data/rules.js?v=fe51ba6c9e09';
-import { COLS, PATH, buildable, pointAt, TOTAL_LEN } from './level.js?v=fe51ba6c9e09';
-import { Field, BUILD_TIME, SPLASH_MED, SPLASH_SMALL, typeFactor, avgDamage } from './field.js?v=fe51ba6c9e09';
+import { TOWERS, BUILD_ROOTS } from './data/towers.js?v=ea7a424f656d';
+import { CREEPS } from './data/creeps.js?v=ea7a424f656d';
+import { RULES } from './data/rules.js?v=ea7a424f656d';
+import { COLS, PATH, buildable, pointAt, TOTAL_LEN } from './level.js?v=ea7a424f656d';
+import { Field, BUILD_TIME, SPLASH_MED, SPLASH_SMALL, typeFactor, avgDamage } from './field.js?v=ea7a424f656d';
 
 export { TOWERS, BUILD_ROOTS, CREEPS, RULES, BUILD_TIME, SPLASH_MED, SPLASH_SMALL, typeFactor, avgDamage };
 export const LEVELS = CREEPS.length;

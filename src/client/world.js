@@ -12,14 +12,14 @@
 // Per frame: the ground chunks in view (made at the current zoom, LRU), the area marks (dimmed areas of absent or
 // eliminated players, spawn and exit glows, checkpoint runes), then one depth sort of every area's towers, creeps,
 // corpses and tech area with the props in view, then missiles, particles and bars per area, then the name plates.
-import { P, K, TK, sx, sy, hexA } from '../render.js?v=fe51ba6c9e09';
-import { SIN, TOP, TILE } from '../level.js?v=fe51ba6c9e09';
-import { mulberry32 } from '../rng.js?v=fe51ba6c9e09';
-import { art, loadImage } from '../assets.js?v=fe51ba6c9e09';
-import { canvasScale, LIGHT } from '../device.js?v=fe51ba6c9e09';
-import { LaneRenderer, mirrorPattern } from './lanes.js?v=fe51ba6c9e09';
-import { PLAYER_HEX, PLAYER_TEXT, botNamed } from './common.js?v=fe51ba6c9e09';
-import { layoutFor, mapPlayers } from '../maps.js?v=fe51ba6c9e09';
+import { P, K, TK, sx, sy, hexA } from '../render.js?v=ea7a424f656d';
+import { SIN, TOP, TILE } from '../level.js?v=ea7a424f656d';
+import { mulberry32 } from '../rng.js?v=ea7a424f656d';
+import { art, loadImage } from '../assets.js?v=ea7a424f656d';
+import { canvasScale, LIGHT } from '../device.js?v=ea7a424f656d';
+import { LaneRenderer, mirrorPattern } from './lanes.js?v=ea7a424f656d';
+import { PLAYER_HEX, PLAYER_TEXT, botNamed } from './common.js?v=ea7a424f656d';
+import { layoutFor, mapPlayers } from '../maps.js?v=ea7a424f656d';
 
 const WT = 128;                 // WC3 units per tile
 const CH = 16;                  // tiles per ground chunk side
@@ -161,13 +161,13 @@ function mapArtOf(man, plan) {
 export async function loadBackground(plan) {
   try {
     if (plan.id === 'gemtd') {
-      const { GEMTD_MAP: M } = await import('../data/gemtd.js?v=fe51ba6c9e09');
+      const { GEMTD_MAP: M } = await import('../data/gemtd.js?v=ea7a424f656d');
       const kinds = new Uint8Array(M.cols * M.rows);
       for (let r = 0; r < M.rows; r++) for (let c = 0; c < M.cols; c++) kinds[r * M.cols + c] = MASK_KIND[M.mask[r][c]] ?? BLOCK;
       return { cols: M.cols, rows: M.rows, ox: Math.round((M.origin[0] - plan.ref.x) / WT), oy: Math.round((plan.ref.y - M.origin[1]) / WT), kinds };
     }
     if (plan.id === 'ttw') {
-      const { TTW_TERRAIN: T, TTW_MAP: TM } = await import('../data/ttw.js?v=fe51ba6c9e09');
+      const { TTW_TERRAIN: T, TTW_MAP: TM } = await import('../data/ttw.js?v=ea7a424f656d');
       const kinds = new Uint8Array(T.cols * T.rows), Ly = T.layers, pl = TM.playable;
       const texKind = (ch) => {
         const name = T.textures[ch.charCodeAt(0) - 97] || '';

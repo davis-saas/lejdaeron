@@ -5,22 +5,22 @@
 // Classic's camera starts on the whole map (on a touch screen: the map filling the stage, from its west end); the wheel,
 // the + and - buttons and a pinch zoom it up to about 2.5 times closer, and a right or middle drag, the arrow keys or a
 // finger pan it, anywhere on the stage (also on the bands beside a map zoomed out).
-import { Game, TOWERS, LEVELS } from './game.js?v=fe51ba6c9e09';
-import { buildable } from './level.js?v=fe51ba6c9e09';
-import { loadAssets } from './assets.js?v=fe51ba6c9e09';
-import { Renderer, W, H, P } from './render.js?v=fe51ba6c9e09';
-import { FX } from './fx.js?v=fe51ba6c9e09';
-import { UI } from './ui.js?v=fe51ba6c9e09';
-import { SIN, TOP } from './level.js?v=fe51ba6c9e09';
-import { LtwMode } from './client/ltw.js?v=fe51ba6c9e09';
-import { Online } from './client/online.js?v=fe51ba6c9e09';
-import { Camera } from './client/camera.js?v=fe51ba6c9e09';
-import { Gestures, isTouch, lastInput, phone, touchFirst } from './client/touch.js?v=fe51ba6c9e09';
-import { screen, hideScreen, screenShown, mapPicker, mapScreen, mapPicture, bindPictures, setupScreen, settingsLine, bindSettings } from './client/screens.js?v=fe51ba6c9e09';
-import { MAP } from './client/maps.js?v=fe51ba6c9e09';
-import { startApp } from './client/app.js?v=fe51ba6c9e09';
-import { frameDue } from './device.js?v=fe51ba6c9e09';
-import { art } from './assets.js?v=fe51ba6c9e09';
+import { Game, TOWERS, LEVELS } from './game.js?v=ea7a424f656d';
+import { buildable } from './level.js?v=ea7a424f656d';
+import { loadAssets } from './assets.js?v=ea7a424f656d';
+import { Renderer, W, H, P } from './render.js?v=ea7a424f656d';
+import { FX } from './fx.js?v=ea7a424f656d';
+import { UI } from './ui.js?v=ea7a424f656d';
+import { SIN, TOP } from './level.js?v=ea7a424f656d';
+import { LtwMode } from './client/ltw.js?v=ea7a424f656d';
+import { Online } from './client/online.js?v=ea7a424f656d';
+import { Camera } from './client/camera.js?v=ea7a424f656d';
+import { Gestures, isTouch, lastInput, phone, touchFirst } from './client/touch.js?v=ea7a424f656d';
+import { screen, hideScreen, screenShown, mapPicker, mapScreen, mapPicture, bindPictures, setupScreen, settingsLine, bindSettings } from './client/screens.js?v=ea7a424f656d';
+import { MAP } from './client/maps.js?v=ea7a424f656d';
+import { startApp } from './client/app.js?v=ea7a424f656d';
+import { frameDue } from './device.js?v=ea7a424f656d';
+import { art } from './assets.js?v=ea7a424f656d';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('view'), stage = $('stage');
@@ -332,7 +332,7 @@ function showEnd(won) {
   $('ov-quit').onclick = () => toMenu();
 }
 function restart() {
-  game = new Game(); fx = new FX(); ui.g = game; view.selected = null; view.keep = false; actions.cancel();
+  game = new Game(); fx.clear(); fx = new FX(); ui.g = game; view.selected = null; view.keep = false; actions.cancel();
   over = false; paused = false; started = true; clock = 0;
   $('btn-pause').textContent = 'Pause';
   resetView();
@@ -351,7 +351,7 @@ function bindClassicTopbar() {
 function toMenu() {
   if (mode === 'ltw') ltw.stop();
   mode = 'menu';
-  game = new Game(); fx = new FX(); ui.g = game; view.selected = null; view.keep = false; actions.cancel();
+  game = new Game(); fx.clear(); fx = new FX(); ui.g = game; view.selected = null; view.keep = false; actions.cancel();
   over = false; paused = false; started = false; clock = 0;
   $('btn-pause').textContent = 'Pause'; $('msgs').innerHTML = '';
   document.body.classList.remove('info-open');
@@ -408,11 +408,16 @@ setInterval(() => {
 // Nothing is drawn while the page is hidden, and with the 30 fps cap (src/device.js, the menus' Frame rate) every other
 // frame of a 60 Hz screen is skipped.
 let lastFrame = performance.now();
+// One rAF loop for every mode. A throwing frame is logged and the loop goes on, so one bad frame can't freeze the screen.
 function frame(now) {
-  if (document.hidden || !frameDue(now, lastFrame)) { requestAnimationFrame(frame); return; }
+  try { drawFrame(now); } catch (err) { console.error(err); }
+  requestAnimationFrame(frame);
+}
+function drawFrame(now) {
+  if (document.hidden || !frameDue(now, lastFrame)) return;
   const dt = Math.min(0.1, (now - lastFrame) / 1000);
   lastFrame = now;
-  if (mode === 'ltw') { ltw.frame(now, dt); requestAnimationFrame(frame); return; }
+  if (mode === 'ltw') { ltw.frame(now, dt); return; }
   const running = started && !paused && !over;
   const sdt = running ? dt * speed : 0;
   clock += sdt;
@@ -436,7 +441,6 @@ function frame(now) {
   renderer.view(cam);
   renderer.draw(game, view, fx, clock, cam);
   ui.refresh();
-  requestAnimationFrame(frame);
 }
 
 // ---------------------------------------------------------------- boot

@@ -29,10 +29,10 @@
 // Map layouts (docs/SPEC-ltw.md): new Match({ map: 'ltw' | 'gemtd' | 'ttw', ... }) (or options.map) plays the same rules on
 // the lane map (the default), Gem TD's fields (up to 8 players) or Tropical Tower Wars' areas (up to 6): slot S defends
 // area S of the map (match.layouts[S], lanes[S].layout). A slot past the map's areas throws.
-import { Lane, addGold, addLumber, requiresText, techUnlocks } from './lane.js?v=fe51ba6c9e09';
-import { LTW_RULES, LTW_UNITS, LTW_SHOPS, LTW_CREEP_FIX, LTW_COLORS, LTW_MESSAGES, LTW_TECH, LTW_TECH_ORDER, LTW_ARCADE, LTW_CHAT } from './data/ltw.js?v=fe51ba6c9e09';
-import { mulberry32 } from './rng.js?v=fe51ba6c9e09';
-import { isMapId, layoutFor, mapPlayers, MAP_NAMES } from './maps.js?v=fe51ba6c9e09';
+import { Lane, addGold, addLumber, requiresText, techUnlocks } from './lane.js?v=ea7a424f656d';
+import { LTW_RULES, LTW_UNITS, LTW_SHOPS, LTW_CREEP_FIX, LTW_COLORS, LTW_MESSAGES, LTW_TECH, LTW_TECH_ORDER, LTW_ARCADE, LTW_CHAT } from './data/ltw.js?v=ea7a424f656d';
+import { mulberry32 } from './rng.js?v=ea7a424f656d';
+import { isMapId, layoutFor, mapPlayers, MAP_NAMES } from './maps.js?v=ea7a424f656d';
 
 export const TPS = 60;                 // fixed ticks per second
 export const STEP = 1 / TPS;

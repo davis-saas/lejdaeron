@@ -33,12 +33,12 @@
 // - Difficulty sets the reaction delay, how often it thinks, how noisy and short-sighted its choices are, the maze it
 //   aims for, how much it saves and how aggressive it is. Decisions run a few times per second on cached evaluations
 //   (flow probes and coverage are recomputed only when towers change), so ten bots fit in a browser frame budget.
-import { TOWERS, BUILD_ROOTS } from './data/towers.js?v=fe51ba6c9e09';
-import { LTW_UNITS, LTW_SHOPS, LTW_RULES, LTW_CREEP_FIX, LTW_TECH, LTW_TECH_ORDER, LTW_TOWER_STATS, LTW_ARCADE } from './data/ltw.js?v=fe51ba6c9e09';
-import { typeFactor, armorFactor, avgDamage, TILE } from './field.js?v=fe51ba6c9e09';
-import { flowField, INF, LANE_COLS, LANE_ROWS, SPAWN_U, EXIT_U, tileOf, unitSpeed, RESOURCE_MAX } from './lane.js?v=fe51ba6c9e09';
-import { mulberry32 } from './rng.js?v=fe51ba6c9e09';
-import { BOT_PLANS } from './bot_plans.js?v=fe51ba6c9e09';
+import { TOWERS, BUILD_ROOTS } from './data/towers.js?v=ea7a424f656d';
+import { LTW_UNITS, LTW_SHOPS, LTW_RULES, LTW_CREEP_FIX, LTW_TECH, LTW_TECH_ORDER, LTW_TOWER_STATS, LTW_ARCADE } from './data/ltw.js?v=ea7a424f656d';
+import { typeFactor, armorFactor, avgDamage, TILE } from './field.js?v=ea7a424f656d';
+import { flowField, INF, LANE_COLS, LANE_ROWS, SPAWN_U, EXIT_U, tileOf, unitSpeed, RESOURCE_MAX } from './lane.js?v=ea7a424f656d';
+import { mulberry32 } from './rng.js?v=ea7a424f656d';
+import { BOT_PLANS } from './bot_plans.js?v=ea7a424f656d';
 
 const COLS = LANE_COLS, ROWS = LANE_ROWS, N = COLS * ROWS;
 const SOLD = LTW_SHOPS.flatMap(s => s.units);

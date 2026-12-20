@@ -34,9 +34,9 @@
 // Joining: HELLO { v, data, name, nonce, token | rejoin } -> WELCOME { you, token, phase, proof } or ERROR { fatal,
 // message, proof }; a player with a rejoin token first sends { rejoin: true } without it and gets PROOF { proof }, then
 // sends the token. Every proof is the host's signature for that nonce (src/net/auth.js).
-import { TOWERS } from '../data/towers.js?v=fe51ba6c9e09';
-import { LTW_UNITS, LTW_SHOPS, LTW_TECH_ORDER, LTW_RULES } from '../data/ltw.js?v=fe51ba6c9e09';
-import { MAP_SIG } from '../maps.js?v=fe51ba6c9e09';
+import { TOWERS } from '../data/towers.js?v=ea7a424f656d';
+import { LTW_UNITS, LTW_SHOPS, LTW_TECH_ORDER, LTW_RULES } from '../data/ltw.js?v=ea7a424f656d';
+import { MAP_SIG } from '../maps.js?v=ea7a424f656d';
 
 export const PROTO = 5;
 export const C = { HELLO: 1, LOBBY: 2, CMD: 3, WATCH: 4, PING: 5, RESYNC: 6, LEAVE: 7 };                  // client -> host

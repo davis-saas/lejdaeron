@@ -4,8 +4,8 @@
 //
 //   layoutFor('gemtd', 3)   -> the frozen layout slot 3 plays on (Teal's field)
 //   layoutFor('ltw', 9)     -> LANE_LAYOUT (every slot of the lane map)
-import { LTW_RULES } from './data/ltw.js?v=fe51ba6c9e09';
-import { MAP_LAYOUTS } from './data/maps.js?v=fe51ba6c9e09';
+import { LTW_RULES } from './data/ltw.js?v=ea7a424f656d';
+import { MAP_LAYOUTS } from './data/maps.js?v=ea7a424f656d';
 
 export const MAP_IDS = ['ltw', 'gemtd', 'ttw'];
 export const MAP_NAMES = { ltw: 'Line Tower Wars', gemtd: MAP_LAYOUTS.gemtd.name, ttw: MAP_LAYOUTS.ttw.name };
