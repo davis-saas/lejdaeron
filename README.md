@@ -9,6 +9,8 @@ Play: https://davis-saas.github.io/lejdaeron/
 - **Classic Defense**: one road and 28 levels of creeps. Build towers beside the road, upgrade them and hold the castle.
 - **vs Computer**: Line Tower Wars against 1 to 7 computer players (easy, normal, hard or insane). Build a maze in your lane, send creeps to the next player to raise your income, and steal their lives. The last player standing wins.
 - **vs Players**: the same match online with 2 to 8 friends, browser to browser. Host a game, send the invite link, and everyone presses Ready; empty seats can be computer players. The host's browser runs the match, so the game ends if the host leaves. A player whose connection drops can open the link again within 60 seconds to get their seat back.
+- **Tropical Tower Wars**: two teams of three on an island. Pick one of 8 races, build its towers and send creeps at the other team. Against computer players (easy, normal, hard or insane) or practice alone; online play is on its way.
+- **Gem TD**: 50 levels on a field of your own. Place 5 random gems a round, keep or combine one, and the rest become the rocks of your maze. Alone, against computer players, or online with 2 to 8 players.
 
 ## Controls
 
@@ -29,4 +31,4 @@ On a phone or tablet everything works by touch: tap to select and build, drag to
 
 ## Credits
 
-Rules, towers, creeps and numbers come from the custom map Line Tower Wars 45 by Loss05, Nob, Trymio and t3tr1s. This is an unofficial fan project. All art is original, modelled and rendered in Blender. Online play uses Trystero (MIT licence, `src/net/vendor/`).
+Rules, towers, creeps and numbers come from the custom maps Line Tower Wars 45 by Loss05, Nob, Trymio and t3tr1s, Tropical Tower Wars 5.54d by champion, and Gem TD Plus 1.6.14 by NVS. This is an unofficial fan project. All art is original, modelled and rendered in Blender. Online play uses Trystero (MIT licence, `src/net/vendor/`).

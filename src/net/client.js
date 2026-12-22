@@ -5,16 +5,17 @@
 //   lobby.room, lobby.link, lobby.me, lobby.seats [{ slot, kind, name, difficulty, ready, connected, color, me }]
 //   lobby.setSeat(slot, { kind, difficulty }), lobby.setName(name), lobby.setReady(bool), lobby.chat(text),
 //   lobby.kick(slot), lobby.start(), lobby.leave(), lobby.on('change' | 'chat' | 'start' | 'closed' | 'error', fn)
-//   lobby.options { extra, prep, map }, lobby.maxPlayers, lobby.setOptions({ extra?, prep?, map? }) (host only: whether
-//   '-onextra' works in the match, the seconds of build phase before the shrines open, and the map: 'ltw', 'gemtd' or
-//   'ttw' (src/maps.js; lobby.maxPlayers is its player count, and the host refuses to start with a seat past it))
+//   lobby.options { extra, prep, map, rules? }, lobby.maxPlayers, lobby.setOptions({ extra?, prep?, map?, rules? }) (host
+//   only: whether '-onextra' works in the match, the seconds of build phase before the shrines open, the map: 'ltw',
+//   'gemtd' or 'ttw' (src/maps.js; lobby.maxPlayers is its player count, and the host refuses to start with a seat past
+//   it), and the rules played on it: absent for Line Tower Wars', 'gemtd' for Gem TD's own on its map)
 //   session.kind, .me, .world, .command(op) -> Promise<{ ok, why }>, .tick(realDt), .on(type, fn), .close()
-import { Replica } from './replica.js?v=ea7a424f656d';
-import { PREP_TIME, PREP_MAX } from '../match.js?v=ea7a424f656d';
-import { isMapId, mapPlayers } from '../maps.js?v=ea7a424f656d';
-import { newNonce, verify } from './auth.js?v=ea7a424f656d';
-import * as P from './protocol.js?v=ea7a424f656d';
-import * as CFG from './config.js?v=ea7a424f656d';
+import { Replica } from './replica.js?v=435e1b9c1d03';
+import { PREP_TIME, PREP_MAX } from '../match.js?v=435e1b9c1d03';
+import { isMapId, mapPlayers } from '../maps.js?v=435e1b9c1d03';
+import { newNonce, verify } from './auth.js?v=435e1b9c1d03';
+import * as P from './protocol.js?v=435e1b9c1d03';
+import * as CFG from './config.js?v=435e1b9c1d03';
 
 const { C, H } = P;
 const LEAVE_LINGER = 500;   // ms the link stays open after a LEAVE, so the host gets it
@@ -254,6 +255,7 @@ export class Lobby extends Emitter {
         if (j.options && typeof j.options === 'object') {
           const map = isMapId(j.options.map) ? j.options.map : 'ltw';
           this.options = { extra: j.options.extra !== false, prep: P.isInt(j.options.prep, 0, PREP_MAX) ? j.options.prep : PREP_TIME, map };
+          if (j.options.rules === 'gemtd' && map === 'gemtd') this.options.rules = 'gemtd';
           this.maxPlayers = mapPlayers(map);
         }
         this.seats = j.seats.map(s => ({ slot: s.slot, kind: s.kind, name: s.name, difficulty: s.difficulty, ready: !!s.ready,
@@ -282,11 +284,12 @@ export class Lobby extends Emitter {
   setReady(ready) { this.send({ op: 'ready', ready: !!ready }); }
   chat(text) { this.send({ op: 'chat', text }); }
   kick(slot) { this.send({ op: 'kick', slot }); }
-  setOptions({ extra, prep, map } = {}) {
+  setOptions({ extra, prep, map, rules } = {}) {
     const op = { op: 'options' };
     if (extra !== undefined) op.extra = !!extra;
     if (prep !== undefined) op.prep = prep;
     if (map !== undefined) op.map = map;
+    if (rules !== undefined) op.rules = rules;
     this.send(op);
   }
   start() { this.send({ op: 'start' }); }
@@ -340,7 +343,15 @@ export class OnlineSession extends Emitter {
     }
     if (!this.announced) { this.announced = true; this.lobby.started(this); }
   }
-  rejoined() { this.replica.synced = false; }
+  // Our own reconnect: the full frame that follows resyncs the world. The host streams our own field again, so a field
+  // we were watching is asked for once more; the commands sent before the cut have their answers on the old stream,
+  // which is gone: they settle with no answer to show (ok null) rather than as failures 10 s later.
+  rejoined() {
+    this.replica.synced = false;
+    const w = this.replica.watching;
+    if (w !== this.me && this.world.lanes[w]) this.lobby.conn.bin(P.binMsg(C.WATCH).u8(w).finish());
+    for (const [rid, p] of this.pending) { this.timers.clearTimeout(p.timer); p.resolve({ ok: null, why: null }); this.pending.delete(rid); }
+  }
   // Match events as the world clock reaches them. Chat during the match is a match event (the host runs it through
   // match.command so the map's chat commands work), and the session passes it on as 'chat'.
   matchEvent(e) {

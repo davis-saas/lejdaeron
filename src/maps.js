@@ -4,8 +4,8 @@
 //
 //   layoutFor('gemtd', 3)   -> the frozen layout slot 3 plays on (Teal's field)
 //   layoutFor('ltw', 9)     -> LANE_LAYOUT (every slot of the lane map)
-import { LTW_RULES } from './data/ltw.js?v=ea7a424f656d';
-import { MAP_LAYOUTS } from './data/maps.js?v=ea7a424f656d';
+import { LTW_RULES } from './data/ltw.js?v=435e1b9c1d03';
+import { MAP_LAYOUTS } from './data/maps.js?v=435e1b9c1d03';
 
 export const MAP_IDS = ['ltw', 'gemtd', 'ttw'];
 export const MAP_NAMES = { ltw: 'Line Tower Wars', gemtd: MAP_LAYOUTS.gemtd.name, ttw: MAP_LAYOUTS.ttw.name };
@@ -23,8 +23,8 @@ function freeze(L) {
   return Object.freeze(L);
 }
 
-// The lane map: 44 x 9, spawn zone u < 2, exit zone u >= 42, no walls, no checkpoints. `straight` marks it: the lane
-// keeps its own spawn draws and its flyers fly straight down the lane (byte for byte what it always did).
+// The lane map: 44 x 9, spawn zone u < 2, exit zone u >= 42 (spawnU, exitU), no walls, no checkpoints. `straight` marks
+// it: the lane keeps its own spawn draws and its flyers fly straight down the lane (byte for byte what it always did).
 function laneLayout() {
   const cols = LTW_RULES.laneLength, rows = LTW_RULES.laneWidth, S = LTW_RULES.spawnZone, E = LTW_RULES.exitZone;
   const mask = [], spawn = [], exit = [];
@@ -37,7 +37,7 @@ function laneLayout() {
   for (let r = 0; r < rows; r++) for (let c = E; c < cols; c++) exit.push([c, r]);
   return freeze({
     id: 'ltw', map: 'ltw', area: 0, name: 'Lane', color: null, cols, rows, mask, spawn, checkpoints: [], exit,
-    fly: [[E, rows / 2]], world: null, straight: true, route: E - S + 1, buildable: (E - S) * rows,
+    fly: [[E, rows / 2]], world: null, straight: true, spawnU: S, exitU: E, route: E - S + 1, buildable: (E - S) * rows,
   });
 }
 export const LANE_LAYOUT = laneLayout();

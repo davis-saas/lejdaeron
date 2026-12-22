@@ -1,11 +1,12 @@
 // Warcraft III Reforged-style console: resources, minimap, animated portrait + info, command card, tooltips, messages.
 // The chrome itself (frames, plates, buttons) is CSS over Blender-rendered images in assets/v2/ui/ (see style.css).
-import { TOWERS, BUILD_ROOTS, CREEPS, RULES, LEVELS, avgDamage, typeFactor } from './game.js?v=ea7a424f656d';
-import { TILE, COLS, ROWS, SCREEN_W, SCREEN_H } from './level.js?v=ea7a424f656d';
-import { W, H, K, sx, sy } from './render.js?v=ea7a424f656d';
-import { tipButton, heldClick, lastInput, clickWord, phone } from './client/touch.js?v=ea7a424f656d';
-import { src } from './assets.js?v=ea7a424f656d';
-import { pixelRatio } from './device.js?v=ea7a424f656d';
+import { TOWERS, BUILD_ROOTS, CREEPS, RULES, LEVELS, avgDamage, typeFactor } from './game.js?v=435e1b9c1d03';
+import { TILE, COLS, ROWS, SCREEN_W, SCREEN_H } from './level.js?v=435e1b9c1d03';
+import { W, H, K, sx, sy } from './render.js?v=435e1b9c1d03';
+import { tipButton, heldClick, lastInput, clickWord, phone } from './client/touch.js?v=435e1b9c1d03';
+import { src } from './assets.js?v=435e1b9c1d03';
+import { pixelRatio } from './device.js?v=435e1b9c1d03';
+import { artKey } from './defs.js?v=435e1b9c1d03';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -37,14 +38,14 @@ export class UI {
   }
   icon(def) {
     if (this.icons.has(def.id)) return this.icons.get(def.id);
-    const ic = this.iconRect(def.id);
+    const ic = this.iconRect(artKey(def));
     const c = document.createElement('canvas');
     const x = c.getContext('2d');
     if (ic) {
       c.width = ic.w; c.height = ic.h;
       x.drawImage(ic.img, ...src(ic), 0, 0, ic.w, ic.h);
     } else {
-      const m = this.man.towers[def.id];
+      const m = this.man.towers[artKey(def)];
       c.width = 108; c.height = 108;
       const acc = ACCENT[def.kind] || '#555555';
       const g = x.createRadialGradient(54, 44, 4, 54, 54, 76);
@@ -299,16 +300,16 @@ export class UI {
     const x = this.portrait, sel = view.selected, S = x.canvas.width;
     x.clearRect(0, 0, S, S);
     if (sel && sel.def && sel.def.upgrades) {
-      const ic = this.iconRect(sel.def.id);
+      const ic = this.iconRect(artKey(sel.def));
       if (ic) { x.drawImage(ic.img, ...src(ic), 0, 0, S, S); return; }
-      const m = this.man.towers[sel.def.id];
+      const m = this.man.towers[artKey(sel.def)];
       const s = Math.min((S - 10) / m.w, (S - 10) / m.h);
       if (m.img) x.drawImage(m.img, ...src(m), S / 2 - (m.w * s) / 2, S - 4 - m.h * s, m.w * s, m.h * s);
       return;
     }
     const d = sel && sel.hp !== undefined ? sel.def : (this.g.phase === 'countdown' ? this.g.nextCreep() : this.g.currentCreep());
     if (!d) return;
-    const p = this.man.portraits && (this.man.portraits[d.id] || this.man.portraits[d.look]);
+    const p = this.man.portraits && (this.man.portraits[artKey(d)] || this.man.portraits[d.look]);
     if (p && p.img) {
       // slow idle loop, cross-faded between frames so the breathing reads smooth
       const t = performance.now() / 1000 * 4.5;
@@ -380,6 +381,7 @@ export class UI {
     this.annT = setTimeout(() => a.classList.remove('show'), 3200);
   }
   error(text) {
+    if (!text) return;   // (a command that settled with nothing to say)
     const e = $('error');
     e.textContent = text; e.classList.add('show');
     clearTimeout(this.errT);

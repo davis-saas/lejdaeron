@@ -6,20 +6,20 @@
 // banner shows while the host doesn't answer. The lobby and the screens after a lost connection are src/client/online.js.
 // A finger plays it too (src/client/touch.js): taps, long presses for what hovering shows, one finger to pan, two to
 // pinch, and buttons over the view for the zoom and the jumps that F1 and F2 make.
-import { createLocalSession } from '../session_local.js?v=ea7a424f656d';
-import { FX } from '../fx.js?v=ea7a424f656d';
-import { P, sx, sy } from '../render.js?v=ea7a424f656d';
-import { SIN, TOP } from '../level.js?v=ea7a424f656d';
-import { LTW_UNITS, LTW_RULES, LTW_TECH } from '../data/ltw.js?v=ea7a424f656d';
-import { Camera } from './camera.js?v=ea7a424f656d';
-import { Gestures, isTouch, lastInput, clickWord } from './touch.js?v=ea7a424f656d';
-import { LaneRenderer } from './lanes.js?v=ea7a424f656d';
-import { WorldRenderer, worldPlan } from './world.js?v=ea7a424f656d';
-import { mapOf, areaWord } from './maps.js?v=ea7a424f656d';
-import { LtwHud, TECH_TAB, mapClock } from './hud.js?v=ea7a424f656d';
-import { screen, hideScreen, screenShown, slotsFor, settingsLine, bindSettings } from './screens.js?v=ea7a424f656d';
-import { LIGHT, pixelRatio } from '../device.js?v=ea7a424f656d';
-import { LANE_PITCH, LANE_X0, LANE_X1, LANE_Y0, LANE_Y1, laneDY, laneOrder, techArea, PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, ordinal, short, botNamed } from './common.js?v=ea7a424f656d';
+import { createLocalSession } from '../session_local.js?v=435e1b9c1d03';
+import { FX } from '../fx.js?v=435e1b9c1d03';
+import { P, sx, sy } from '../render.js?v=435e1b9c1d03';
+import { SIN, TOP } from '../level.js?v=435e1b9c1d03';
+import { LTW_UNITS, LTW_RULES, LTW_TECH } from '../data/ltw.js?v=435e1b9c1d03';
+import { Camera } from './camera.js?v=435e1b9c1d03';
+import { Gestures, isTouch, lastInput, clickWord } from './touch.js?v=435e1b9c1d03';
+import { LaneRenderer } from './lanes.js?v=435e1b9c1d03';
+import { WorldRenderer, worldPlan } from './world.js?v=435e1b9c1d03';
+import { mapOf, areaWord } from './maps.js?v=435e1b9c1d03';
+import { LtwHud, TECH_TAB, mapClock } from './hud.js?v=435e1b9c1d03';
+import { screen, hideScreen, screenShown, slotsFor, settingsLine, bindSettings } from './screens.js?v=435e1b9c1d03';
+import { LIGHT, pixelRatio } from '../device.js?v=435e1b9c1d03';
+import { LANE_PITCH, LANE_X0, LANE_X1, LANE_Y0, LANE_Y1, laneDY, laneOrder, techArea, PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, ordinal, short, botNamed } from './common.js?v=435e1b9c1d03';
 
 const $ = (id) => document.getElementById(id);
 const PAN = 1100;          // css px per second for the arrow keys and the screen edges
@@ -84,15 +84,13 @@ export class LtwMode {
   // (the host left, a kick, a lost connection), after this screen has stopped.
   attach(session, { online = null } = {}) {
     // the map: the lane map's stacked lanes, or a map layout drawn as one world (src/client/world.js)
-    const mapId = mapOf(session.world.map || (session.world.options && session.world.options.map)).id;
-    this.mapId = mapId; this.areaWord = areaWord(mapId); this.mapName = mapOf(mapId).name;
+    const mapId = this.mapIdOf(session);
+    this.mapId = mapId; this.areaWord = areaWord(mapId); this.mapName = this.mapNameOf(mapId);
     // the view buttons name the map's ground (lane, field or area)
-    for (const [id, text, key] of [['vt-home', `Your ${this.areaWord}`, 'F1'], ['vt-target', `The ${this.areaWord} your creeps go to`, 'F2']]) {
+    for (const [id, text, key] of [['vt-home', `Your ${this.areaWord}`, 'F1'], ['vt-target', this.targetTitle(), 'F2']]) {
       const b = $(id); if (b) { b.title = `${text} (${key})`; b.setAttribute('aria-label', text); }
     }
-    this.lanes ||= new LaneRenderer(this.canvas, this.assets);
-    this.worlds ||= {};
-    this.renderer = mapId === 'ltw' ? this.lanes : (this.worlds[mapId] ||= new WorldRenderer(this.canvas, this.assets, worldPlan(mapId)));
+    this.renderer = this.rendererFor(mapId);
     this.isWorld = mapId !== 'ltw';
     this.session = session; this.me = session.me; this.online = online;
     this.watched = null; this.netInfo = null; this.lostSince = null; this.leaving = false; this.inMenu = false;
@@ -100,7 +98,7 @@ export class LtwMode {
     this.order = laneOrder(w, me);
     this.index = new Map(this.order.map((s, i) => [s, i]));
     this.clearFx(); this.fxs = {};
-    for (const s of this.order) this.fxs[s] = new FX({ lane: true, maxParts: MAX_FX_PARTS });
+    for (const s of this.order) this.fxs[s] = new FX({ lane: true, gem: this.fxGem === true, maxParts: MAX_FX_PARTS });
     if (this.isWorld) this.renderer.setPlayers(this.order);
     this.inView = new Set();
     this.view = { me, target: null, feeder: null, sel: null, placing: null, hover: null, hoverTower: null, hoverSlot: null, shift: false,
@@ -129,7 +127,7 @@ export class LtwMode {
     }
     this.zoomButtons();
     this.jumpTo(me, true);
-    this.hud = new LtwHud(this);
+    this.hud = this.makeHud();
     this.padForBoard();
     session.on('error', (e) => { if (this.active && e && e.message) this.hud.message(esc(e.message), '#ff7a6a'); });
     session.on('chat', (c) => {
@@ -151,11 +149,27 @@ export class LtwMode {
     $('btn-pause').textContent = 'Pause';
     $('btn-speed').onclick = () => this.setSpeed((this.session.speed || 1) % 3 + 1);
     this.roles();
-    const to = this.view.target;
-    this.hud.announce(this.mapName, to !== null ? `Build a maze. Your creeps go to ${w.players[to].name}.` : 'Build a maze.');
-    this.hud.message(lastInput() === 'touch' ? 'The <b>Menu</b> button has the controls.' : 'Press <b>F10</b> for the menu and the keys.', '#b9ad94');
+    this.intro();
     this.hud.refresh(true);
   }
+  // The hooks a mode on another map's rules (src/client/gemtd.js) changes: the map, its renderer and console, the
+  // first words, the F2 jump, the menu's help.
+  mapIdOf(session) { return mapOf(session.world.map || (session.world.options && session.world.options.map)).id; }
+  mapNameOf(mapId) { return mapOf(mapId).name; }
+  rendererFor(mapId) {
+    this.lanes ||= new LaneRenderer(this.canvas, this.assets);
+    this.worlds ||= {};
+    return mapId === 'ltw' ? this.lanes : (this.worlds[mapId] ||= new WorldRenderer(this.canvas, this.assets, worldPlan(mapId)));
+  }
+  makeHud() { return new LtwHud(this); }
+  intro() {
+    const to = this.view.target, w = this.world;
+    this.hud.announce(this.mapName, to !== null ? `Build a maze. Your creeps go to ${w.players[to].name}.` : 'Build a maze.');
+    this.hud.message(lastInput() === 'touch' ? 'The <b>Menu</b> button has the controls.' : 'Press <b>F10</b> for the menu and the keys.', '#b9ad94');
+  }
+  targetTitle() { return `The ${this.areaWord} your creeps go to`; }
+  jumpTarget() { this.roles(); if (this.view.target !== null) this.jumpTo(this.view.target); }
+  keysHelp(online) { return keysHelp(online, this.areaWord); }
   // Empties every lane's effects so their sheets leave the shared effect budget (src/fx.js ACTIVE). The FX stay usable.
   clearFx() {
     for (const f of Object.values(this.fxs || {})) f.clear();
@@ -246,13 +260,18 @@ export class LtwMode {
     if (document.activeElement === input) input.blur();
   }
   get chatting() { return $('chat').classList.contains('open'); }
+  // a chat line as the session's command, with the current selection where the map's commands use it
+  chatOp(text) {
+    const op = { type: 'chat', text }, s = this.view.sel;
+    if (s && s.slot === this.me && s.o.def.upgrades) op.towers = [s.o.id];
+    if (s && s.slot === this.me && s.o.def.tech) op.tech = [s.o.techId];
+    return op;
+  }
   sendChat() {
     const text = $('chat-in').value;
     this.closeChat();
     if (!text.trim()) return;
-    const op = { type: 'chat', text }, s = this.view.sel;
-    if (s && s.slot === this.me && s.o.def.upgrades) op.towers = [s.o.id];
-    if (s && s.slot === this.me && s.o.def.tech) op.tech = [s.o.techId];
+    const op = this.chatOp(text);
     if (op.towers && /^-destroy$/i.test(text)) for (const id of op.towers) this.destroying.add(id);
     // The line comes back as a 'chat' event; online that is when the world clock reaches it, after the command's
     // answer, so a note about the command waits for its line (or REPLY_WAIT at most).
@@ -272,6 +291,7 @@ export class LtwMode {
         line.reply = show;
         setTimeout(() => { if (line.reply) { line.reply = null; show(); } }, Math.max(0, REPLY_WAIT - (performance.now() - line.at)));
       };
+      if (typeof r.zoom === 'number' && this.zoomTo) this.zoomTo(r.zoom);   // (Gem TD's -zoom N: the view only)
       if (r.command === 'destroy' && !r.destroyed) note('-destroy destroys the tower or tech building you have selected.');
       if (r.command === 'onextra') {
         const x = this.world.extra, o = x && x.on && x.slot !== this.me ? this.world.players[x.slot] : null;
@@ -296,8 +316,8 @@ export class LtwMode {
     const quit = !on ? 'Quit to menu' : on.isHost ? 'End the game' : 'Leave the game';
     this.inMenu = true;   // online there is no pause: Esc and F10 still close the menu
     screen({
-      title: local ? 'Paused' : 'Menu', sub: `${this.isWorld ? this.mapName + ' · ' : ''}${local ? 'vs Computer' : `vs Players · Room ${on ? on.room : ''}`} · ${this.world.phase === 'prep' ? 'build phase' : mapClock(this.world)}`,
-      body: `${settingsLine()}${keysHelp(!local, this.areaWord)}${on ? `<p class="ov-note" id="ov-quit-note">${on.isHost ? 'Your browser runs this match: if you leave, it ends for everyone.' : `If you leave, your ${this.areaWord} is out of the game. A dropped connection keeps your seat for ${LTW_RULES.reconnectGrace} seconds: open the invite link again to get back in.`}</p>` : ''}
+      title: local ? 'Paused' : 'Menu', sub: `${this.isWorld ? this.mapName + ' · ' : ''}${local ? (this.practice ? 'Practice' : 'vs Computer') : `vs Players · Room ${on ? on.room : ''}`} · ${this.world.phase === 'prep' ? 'build phase' : mapClock(this.world)}`,
+      body: `${settingsLine()}${this.keysHelp(!local)}${on ? `<p class="ov-note" id="ov-quit-note">${on.isHost ? 'Your browser runs this match: if you leave, it ends for everyone.' : `If you leave, your ${this.areaWord} is out of the game. A dropped connection keeps your seat for ${LTW_RULES.reconnectGrace} seconds: open the invite link again to get back in.`}</p>` : ''}
         <div class="ov-actions">${local ? '<button class="wc-btn small" id="ov-restart">Restart</button>' : ''}<button class="wc-btn small" id="ov-quit">${quit}</button></div>`,
       primary: { label: 'Resume', run: () => this.resume() },
     });
@@ -387,7 +407,7 @@ export class LtwMode {
     for (const id of ['zoom-in', 'vt-in']) this.on($(id), 'click', () => this.zoom(1));
     for (const id of ['zoom-out', 'vt-out']) this.on($(id), 'click', () => this.zoom(-1));
     this.on($('vt-home'), 'click', () => this.jumpTo(this.me));
-    this.on($('vt-target'), 'click', () => { this.roles(); if (this.view.target !== null) this.jumpTo(this.view.target); });
+    this.on($('vt-target'), 'click', () => this.jumpTarget());
     this.on($('chat-send'), 'click', () => this.sendChat());
     new Gestures(c, {
       active: () => this.active && !screenShown(),
@@ -534,7 +554,7 @@ export class LtwMode {
     if (k === 'Enter') { ev.preventDefault(); return this.openChat(); }
     if (k === 'Escape') return this.back();
     if (k === 'Home' || k === 'F1') { ev.preventDefault(); return this.jumpTo(this.me); }
-    if (k === 'F2') { ev.preventDefault(); this.roles(); if (v.target !== null) this.jumpTo(v.target); return; }
+    if (k === 'F2') { ev.preventDefault(); return this.jumpTarget(); }
     if (k.startsWith('Arrow')) { ev.preventDefault(); this.keys.add(k); return; }
     if (k === 'Tab') { ev.preventDefault(); return this.hud.setTab(this.hud.tab + (ev.shiftKey ? -1 : 1)); }
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;

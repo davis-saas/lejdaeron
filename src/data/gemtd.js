@@ -18,17 +18,34 @@
 //                       level 0..8][Chipped..Great], pick}: every Random Gem becomes one gem drawn with probability
 //                       weight / total weight, the 8 kinds alike (WC3 unit pool);
 //                       combine {counts {'2','3','4': quality steps}, beyondGreat, buttons}: same gems of one round;
-//                       downgrade; keep; killAwards {tiers [{kills, damage, award, abilities}]}: a gem's own kills give
+//                       downgrade; keep; buttons {keep, extraChance {kind, slate, cancel, info}, slateFaq}: ability ids of
+//                       the console's buttons no other rule names; killAwards {tiers [{kills, damage, award, abilities}]}: a gem's own kills give
 //                       it bonus damage; burnKillBonus {base, per, step, capKills, attackType}: script burns deal
-//                       base + per x floor(min(kills, cap) / step) times their damage; darkEmeraldChain {research,
-//                       perLevel}: one extra bounce per Dark or Enchanted Emerald the player owns; swap {first, second,
-//                       window, manaPerLevel}; maze (-maze: mazing on by default; off makes noMaze tiles unbuildable);
-//                       extraChance (-extra: on by default; cost, rolls, bonus {perRoundSameClass, max, sameClass,
-//                       afterHit {keptAbove, cost}, afterMiss, roundWithoutTarget {decay}}: the bonus grows when the
-//                       previous round's target had the same class (gem kind or slate), not only the same target;
-//                       chance per kind and slate, the quality split of an Extra-Chanced kind, slate parts; the roller
-//                       functions' lines); blockMessage;
-//                       bountyFromPlayers (the creep players 12..19 pay bounty); sourceFunctions.
+//                       base + per x floor(min(kills, cap) / step) times their damage (attack: the attack type's
+//                       table row, 'spells' for the JASS NORMAL); stun {immunity (s), overlap 'extend'}: script stuns;
+//                       darkEmeraldChain {research, perLevel}: one extra bounce per Dark or Enchanted Emerald the
+//                       player owns; swap {first, second, window, manaPerLevel}; maze (-maze: mazing on by default;
+//                       off makes noMaze tiles unbuildable); extraChance (-extra: on by default; requires {research,
+//                       level}: the Mine's buttons from that Gem Quality level; cost, rolls, bonus {perRoundSameClass, max, sameClass, afterHit {keptAbove, cost}, afterMiss, roundWithoutTarget
+//                       {decay}}: the bonus grows when the previous round's target had the same class (gem kind or
+//                       slate), not only the same target; chance per kind and slate, the quality split of an
+//                       Extra-Chanced kind, slate parts; the roller functions' lines); blockMessage;
+//                       bountyFromPlayers (0-based like Player(n): the creep players 11..18, player 11 + s - 1 walking
+//                       field s, pay bounty); sourceFunctions;
+//                       start {gold, gems, countdown (s)}: the game starts after the countdown, every player with
+//                       that gold and the first round's gems; choice {combine {x2, x3, x4: ability, count ('>=2',
+//                       '==3', '>=4'), steps, shownWith}, oneHit {ability, counts, remembers, grantedTo},
+//                       keepSlate {ability, slates {Normal gem: slate}, when}, keepSlateCombination {ability,
+//                       combinations {Normal gem: combination}}, rocks {unit, which}}; collectedSpecial {ability,
+//                       grant, sets, kills, rocks, reinit}: recipes collected over rounds; hold {owner, invulnerable,
+//                       except [unit ids], during}: the old towers sit out the build phase; slates {stackRadius,
+//                       stacksWith, onCreate {push, direction, repeat}, teleport {ability, within, once}, names {slate
+//                       id: its short name, the {slate} of the messages}};
+//                       block {order, windowMs, attackTeleports, to}: a stuck creep jumps to its next checkpoint;
+//                       ranking {order [{by, first}], finishedLevel}; mines [{slot, x, y, tile [col, row] in the
+//                       field grid, beside}]; triggeredAttacks {min, max}: a 1 - 1 attack only triggers abilities;
+//                       messages {key: {text, when, lines}}: the round's texts as templates ({player}, {unit}, {n} a
+//                       number, {state} a word from `states`, {slate} a slate's short name), colour codes removed.
 //   GEMTD_KINDS       the 8 gem kinds in the script's order.   GEMTD_QUALITIES  the 6 qualities, low to high.
 //   GEMTD_GEM_TABLE   { kind: [unit id by quality] }.
 //   GEMTD_TOWERS      every gem (48), special (32) and slate (12), by unit id:
@@ -61,7 +78,9 @@
 //                       script [GEMTD_MECHANICS keys]; stockMissing [fields neither in the map nor in stock.json].
 //   GEMTD_ABILITIES   every custom ability (and the stock ones the units carry): name, base, code (the stock row's),
 //                     levels, fields (map fields without a level), perLevel [{object editor field id: map value}],
-//                     stock (stock.json row: level-1 SLK columns DataA1, Area1 ..., or null), title, usedBy, scriptLines.
+//                     stock (stock.json row: level-1 SLK columns DataA1, Area1 ..., or null), title, usedBy, scriptLines,
+//                     hotkey (the button's key, ahky), tip (the tooltip text of the Miner's and the Mine's buttons and
+//                     the slates' Teleport: the Extra Chance rules, the Slate FAQ, the Swap).
 //   GEMTD_MECHANICS   the script-only mechanics, read from their functions: units, manaNeeded, manaSpent, rolls [{die,
 //                     tests} | {real}], chanceFormula {base, perExtra}, casts [{abilities, order, targeted}], stun [s],
 //                     disarm [s], damage {base, perKill, attackType, jass, isAttack}, damageMultiplier, attackDamage,
@@ -73,7 +92,9 @@
 //   GEMTD_BOSSES      the level-50 bosses by unit id (the same fields, and hpInPlay, heroLevel set on entering,
 //                     properNames: the hero names the map gives each form, upro).
 //   GEMTD_ROCK        the Mazing Rock every gem not kept becomes (its Remove ability and the script lines).
-//   GEMTD_RANDOM_GEM  what the builder places.   GEMTD_BUILDER  the builder (Miner): speed, mana, abilities.
+//   GEMTD_RANDOM_GEM  what the builder places (hotkey: its build button's key; a tower's own hotkey is its upgrade
+//                     button's, uhot; Gem Quality's is quality.research.hotkey).
+//   GEMTD_BUILDER     the builder (Miner): speed, mana, abilities.
 //   GEMTD_DAMAGE      { attackType: [factor per armour type in GEMTD_ARMOR order] }: the map's own table.
 //   GEMTD_ARMOR       the armour types in that order.
 //   GEMTD_MISC        { map: every line of war3mapMisc.txt, used: {constant: {value, from 'war3mapMisc.txt' | 'stock'}} }.
@@ -119,7 +140,7 @@ export const GEMTD_META = {
   "ensh ubs1", "ensh udp1", "ensh uma1", "ncop ua1b", "ncop ua1t", "ncop uacq", "ncop ubs1", "ncop udef",
   "ncop udp1", "ncop udty", "ncop uma1", "ncop uma2", "ncop upoi", "ncop utc1", "ncop utc2"
  ],
- "checks": 437
+ "checks": 916
 };
 export const GEMTD_RULES = {
  "players": 8,
@@ -195,6 +216,7 @@ export const GEMTD_RULES = {
    "lumberIncrement": 0,
    "timeBase": 1,
    "timeIncrement": 0,
+   "hotkey": "O",
    "costs": [20, 50, 80, 110, 140, 170, 200, 230]
   },
   "mine": "h01V",
@@ -222,6 +244,12 @@ export const GEMTD_RULES = {
  },
  "downgrade": {"ability": "A02G", "lines": [5621, 5658], "grant": [[8694, 8715]]},
  "keep": "the kept (or combined, downgraded, recipe-made) gem stays; every other gem placed this round becomes a h00G",
+ "buttons": {
+  "keep": "A009",
+  "extraChance": {"kind": "GMTP", "slate": "GMSP", "cancel": "GMCP", "info": "GMIB"},
+  "slateFaq": "A02O",
+  "note": "the console's buttons that no rule above names, by their map titles (atp1); keys and tooltips in GEMTD_ABILITIES"
+ },
  "killAwards": {
   "tiers": [
    {"kills": 10, "abilities": ["A01L"], "damage": 0.1, "damageFrom": "tooltip", "award": "A01L"},
@@ -246,9 +274,17 @@ export const GEMTD_RULES = {
   "capKills": 100,
   "step": 10,
   "attackType": "ATTACK_TYPE_NORMAL",
+  "attack": "spells",
   "damageType": "DAMAGE_TYPE_UNIVERSAL",
   "isAttack": false,
   "lines": [13285, 13397]
+ },
+ "stun": {
+  "function": "UP",
+  "lines": [3116, 3145],
+  "immunity": 0.1,
+  "overlap": "extend",
+  "note": "a stun that lands during another moves its end to the later of the two; none can start within `immunity` seconds after one ended"
  },
  "darkEmeraldChain": {
   "research": "GDEB",
@@ -285,6 +321,12 @@ export const GEMTD_RULES = {
   "command": "-extra",
   "default": "on",
   "when": "toggled before the first gem of the game",
+  "requires": {
+   "research": "R000",
+   "level": 8,
+   "lines": [3565, 3599],
+   "rule": "the Mine's Extra Chance buttons appear once Gem Quality reaches this level (never with -extra off)"
+  },
   "cost": {"kind": 175, "slate": 125, "lines": [8180, 8881, 8889]},
   "rolls": 5,
   "bonus": {
@@ -338,7 +380,345 @@ export const GEMTD_RULES = {
   "levels": [6960, 7009],
   "leaveArea": [14430, 14452]
  },
- "bountyFromPlayers": [12, 13, 14, 15, 16, 17, 18, 19]
+ "bountyFromPlayers": [11, 12, 13, 14, 15, 16, 17, 18],
+ "start": {
+  "gold": 10,
+  "gems": 5,
+  "countdown": 10.0,
+  "countdownTitle": "Game starts in:",
+  "lines": {"countdown": 10830, "start": [12397, 12419], "gold": 12412, "gems": 12411}
+ },
+ "choice": {
+  "combine": {
+   "x2": {"ability": "GSC2", "count": ">=2", "steps": 1},
+   "x4": {"ability": "GSC4", "count": ">=4", "steps": 2, "shownWith": "x2"},
+   "x3": {"ability": "GSC3", "count": "==3", "steps": 2, "shownWith": "x2"},
+   "countOf": "the placed gems of the clicked gem's type (kind and quality) this round",
+   "lines": [6591, 6615]
+  },
+  "oneHit": {
+   "ability": "A00R",
+   "counts": "the first placed copy of each recipe part (gems only)",
+   "remembers": "the last recipe completed this round (one per player)",
+   "grantedTo": "every placed gem",
+   "at": "the clicked gem",
+   "lines": {"count": [5082, 5117], "grant": [8937, 8952], "cast": [14349, 14382]}
+  },
+  "keepSlate": {
+   "ability": "GSSK",
+   "on": "a placed Normal gem of a base slate",
+   "when": "one of that slate's Flawed gems is placed too",
+   "slates": {
+    "h00H": "n000",
+    "h03R": "n009",
+    "h00I": "n00C",
+    "h00J": "n008",
+    "h00K": "n004",
+    "h00M": "n00E",
+    "h00L": "n001",
+    "e002": "n002"
+   },
+   "lines": {"offer": [11348, 11397], "met": [8446, 8467], "grant": [11322, 11347], "click": [7556, 7647]}
+  },
+  "keepSlateCombination": {
+   "ability": "GSSC",
+   "on": "the same Normal gem",
+   "when": "the partner base slate of its combination is met as well",
+   "lines": {"grant": [11322, 11347]},
+   "combinations": {
+    "h00H": "n003",
+    "h03R": "n00A",
+    "h00I": "n00F",
+    "h00J": "n00A",
+    "h00K": "n005",
+    "h00M": "n00F",
+    "h00L": "n005",
+    "e002": "n003"
+   }
+  },
+  "rocks": {
+   "unit": "h00G",
+   "which": "every placed gem of the round still alive, except the one kept or made",
+   "lines": [5529, 5583]
+  }
+ },
+ "collectedSpecial": {
+  "ability": "A10R",
+  "grant": {
+   "when": "a kept recipe part completes a set: every other part of the recipe has at least as many kept pieces",
+   "lines": [5478, 5528]
+  },
+  "sets": {"rule": "the n-th kept piece of each part type belongs to set n", "lines": [5460, 5467]},
+  "kills": "the special starts with the sum of its parts' kills and the Award tier of that sum (killAwards)",
+  "rocks": "each other part of the set is removed; a gem part still alive leaves a rock, a slate part none",
+  "at": "the piece the button was cast on",
+  "reinit": ["h016", "h02M", "h02U", "n00A", "n00F", "h019"],
+  "lines": [12103, 12250]
+ },
+ "hold": {
+  "slots": [{"slot": 1, "owner": 9, "filter": "Kww", "lines": [12865, 12976]}],
+  "owner": 9,
+  "invulnerable": true,
+  "except": ["h00E", "h00G", "h01V", "h034", "u000"],
+  "during": "from the end of a level (the new build phase) to the start of the next wave",
+  "waveStartLines": [
+   [3892, 3930], [5168, 5206], [5207, 5245], [5246, 5284], [5285, 5323], [5324, 5362], [5375, 5413], [5414, 5452]
+  ]
+ },
+ "slates": {
+  "stackRadius": 220.0,
+  "stacksWith": "the same slate; a base slate also its combination; a combination also its two parts",
+  "onCreate": {
+   "push": 400.0,
+   "direction": "a random angle (0-360 degrees)",
+   "repeat": "until it no longer stacks",
+   "message": "Slate Stacking found!"
+  },
+  "teleport": {"ability": "A02J", "within": "the owner's area rect", "refusedIfStacking": true, "once": true},
+  "nonBlocking": "slates have no pathing map: creeps walk over them (GEMTD_TOWERS[].pathing '')",
+  "names": {
+   "n000": "Air",
+   "n001": "Slow",
+   "n002": "Hold",
+   "n003": "Ancient",
+   "n004": "Opal Vein",
+   "n005": "Wraith",
+   "n008": "Poison",
+   "n009": "Spell",
+   "n00A": "Elder",
+   "n00C": "Damage",
+   "n00E": "Range",
+   "n00F": "Viper"
+  },
+  "lines": {"stacking": [2949, 2998], "push": [7533, 7555], "teleport": [2999, 3038]}
+ },
+ "block": {
+  "order": 851983,
+  "windowMs": 3000,
+  "clockHz": 200,
+  "attackTeleports": true,
+  "to": "the next checkpoint (checkpoint table: 10 x slot + checkpoints passed)",
+  "otherwise": "the order time is noted and the creep is ordered to move to that checkpoint again",
+  "message": "Warning: Block detected! Please fix your maze!",
+  "lines": [11630, 11673],
+  "clockLine": 15345
+ },
+ "ranking": {
+  "order": [
+   {"by": "level reached", "first": "higher"},
+   {"by": "damage dealt on the current level", "first": "higher"},
+   {"by": "the stop time of each level, from the current level down to level 1", "first": "earlier"}
+  ],
+  "finishedLevel": 51,
+  "ties": "compare equal (the comparator returns 0)",
+  "lines": [13420, 13456]
+ },
+ "mines": [
+  {
+   "slot": 1,
+   "unit": "h01V",
+   "x": -256,
+   "y": 4160,
+   "facing": 270,
+   "tile": [46, 37.5],
+   "beside": ["h00E", "h034"],
+   "lines": [15760, 15767]
+  },
+  {
+   "slot": 2,
+   "unit": "h01V",
+   "x": 256,
+   "y": 4160,
+   "facing": 270,
+   "tile": [0, 36.5],
+   "beside": ["h00E", "h034"],
+   "lines": [15768, 15775]
+  },
+  {
+   "slot": 3,
+   "unit": "h01V",
+   "x": 4416,
+   "y": 0,
+   "facing": 270,
+   "tile": [-2.5, 48],
+   "beside": ["h00E", "h034"],
+   "lines": [15816, 15823]
+  },
+  {
+   "slot": 4,
+   "unit": "h01V",
+   "x": 4416,
+   "y": -512,
+   "facing": 270,
+   "tile": [-2.5, 0],
+   "beside": ["h00E", "h034"],
+   "lines": [15808, 15815]
+  },
+  {
+   "slot": 5,
+   "unit": "h01V",
+   "x": 256,
+   "y": -4672,
+   "facing": 270,
+   "tile": [0, -2.5],
+   "beside": ["h00E", "h034"],
+   "lines": [15800, 15807]
+  },
+  {
+   "slot": 6,
+   "unit": "h01V",
+   "x": -256,
+   "y": -4672,
+   "facing": 270,
+   "tile": [47, -2.5],
+   "beside": ["h00E", "h034"],
+   "lines": [15792, 15799]
+  },
+  {
+   "slot": 7,
+   "unit": "h01V",
+   "x": -4416,
+   "y": -512,
+   "facing": 270,
+   "tile": [36.5, 0],
+   "beside": ["h00E", "h034"],
+   "lines": [15776, 15783]
+  },
+  {
+   "slot": 8,
+   "unit": "h01V",
+   "x": -4416,
+   "y": 0,
+   "facing": 270,
+   "tile": [35.5, 47],
+   "beside": ["h00E", "h034"],
+   "lines": [15784, 15791]
+  }
+ ],
+ "triggeredAttacks": {
+  "min": 1,
+  "max": 1,
+  "rule": "a tower whose attack does 1 - 1 damage deals no attack damage: the attack only triggers its abilities",
+  "line": 10864
+ },
+ "messages": {
+  "leaked": {
+   "text": "You have leaked! Leaks on Level 10 and beyond result in a loss.",
+   "when": "a leak below the safe level",
+   "lines": [3428, 6727, 8242, 8304, 8765, 9115, 11265, 14954]
+  },
+  "lost": {
+   "text": "{player} has lost!",
+   "when": "a leak from the safe level on",
+   "lines": [3445, 6744, 8259, 8321, 8782, 9132, 11282, 14971]
+  },
+  "level": {
+   "text": "Level {n}",
+   "when": "the wave of a level starts",
+   "lines": [3902, 5178, 5217, 5256, 5295, 5334, 5385, 5424]
+  },
+  "finalLevel": {
+   "text": "{player} is attempting the final level!",
+   "when": "the wave of the final level starts",
+   "lines": [3921, 5197, 5236, 5275, 5314, 5353, 5404, 5443]
+  },
+  "placeNew": {
+   "text": "Place 5 new gems",
+   "when": "a new build phase",
+   "lines": [4939, 5764, 10131, 12070, 12964, 13968, 14268, 14897]
+  },
+  "finished": {
+   "text": "{player} has killed the boss and his minions!!!!",
+   "when": "the final level is cleared",
+   "lines": [4888, 5713, 10080, 12019, 12913, 13917, 14217, 14846]
+  },
+  "congratulations": {
+   "text": "Congratulations {player}!!",
+   "when": "the final level is cleared",
+   "lines": [4892, 5717, 10084, 12023, 12917, 13921, 14221, 14850]
+  },
+  "choose": {"text": "Now see what you can combine!!", "when": "the 5th gem of the round is placed", "lines": [15019]},
+  "kept": {"text": "{unit} has been chosen as your gem this round.", "when": "Keep", "lines": [10925]},
+  "created": {"text": "{unit} has been created!!", "when": "Downgrade and Combine", "lines": [5652, 12543]},
+  "createdGreat": {"text": "{player} has created {unit}!", "when": "Combine makes a Great gem or better", "lines": [12541]},
+  "oneHit": {
+   "text": "{player} has created {unit} in one-hit!",
+   "when": "a special made in one hit",
+   "lines": [7637, 14372]
+  },
+  "maxedOut": {
+   "text": "{player} has maxed out his/her Quality chance levels.",
+   "when": "Gem Quality reaches its last level",
+   "lines": [10898]
+  },
+  "gone": {"text": "{player} is gone!!!", "when": "a player leaves the game", "lines": [13410]},
+  "maze": {
+   "text": "Mazing has been {state}",
+   "states": {"on": "enabled", "off": "disabled"},
+   "when": "-maze",
+   "lines": [4716]
+  },
+  "mazeRefused": {
+   "text": "The `-maze` command can only be used before placing a gem at game start",
+   "when": "-maze too late",
+   "lines": [4700]
+  },
+  "extra": {
+   "text": "Extra Chance has been {state}",
+   "states": {"on": "enabled", "off": "disabled"},
+   "when": "-extra",
+   "lines": [12466]
+  },
+  "extraRefused": {
+   "text": "The `-extra` command can only be used before placing a gem at game start",
+   "when": "-extra too late",
+   "lines": [12454]
+  },
+  "air": {
+   "text": "Air is every 4 levels: 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, and 48",
+   "when": "-air",
+   "lines": [11955]
+  },
+  "collectReady": {
+   "text": "You are able to create a special unit. Select your {unit} and click the combine special button.",
+   "when": "a kept piece completes a collected set",
+   "lines": [5523]
+  },
+  "collected": {
+   "text": "- {unit} has been created with {n} kills saved from its combined gems.",
+   "when": "Combine Special",
+   "lines": [12179]
+  },
+  "slateCreated": {"text": "{slate} Slate Created!", "when": "Keep Slate and Keep Slate Combination", "lines": [7635]},
+  "slateStacking": {"text": "Slate Stacking found!", "when": "a new slate stacks and is pushed away", "lines": [7545]},
+  "slateOutside": {"text": "Cannot move a slate outside your area!", "when": "Teleport outside the area", "lines": [3011]},
+  "slateWouldStack": {
+   "text": "Moving to that location would cause Slate Stacking!",
+   "when": "Teleport onto a stacking slate",
+   "lines": [3028]
+  },
+  "extraSet": {
+   "text": "{state} Extra Chance to {unit} ({n}x)",
+   "states": {"set": "Setting", "switch": "Switching"},
+   "when": "an Extra Chance target is set",
+   "lines": [8931]
+  },
+  "extraDuringPlacement": {
+   "text": "Extra Chance cannot be changed during placement",
+   "when": "Extra Chance after the round's first gem",
+   "lines": [8210, 8921]
+  },
+  "extraCleared": {
+   "text": "Clearing the Extra Chance target",
+   "when": "the Extra Chance target is cleared (its gold back)",
+   "lines": [8206]
+  },
+  "extraNotActive": {
+   "text": "Extra Chance is not active and cannot be cleared",
+   "when": "clearing with no target",
+   "lines": [8208]
+  }
+ }
 };
 export const GEMTD_KINDS = ["Amethyst", "Aquamarine", "Diamond", "Emerald", "Opal", "Ruby", "Sapphire", "Topaz"];
 export const GEMTD_QUALITIES = ["Chipped", "Flawed", "Normal", "Flawless", "Perfect", "Great"];
@@ -369,6 +749,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.56,
   "model": "Doodads\\Ashenvale\\Props\\AshenBrokenObilisk\\AshenBrokenObilisk1.mdl",
+  "tint": [255, 100, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedRockTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -424,6 +805,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.38,
   "model": "Doodads\\Cinematic\\RessurectionStoneSW\\RessurectionStoneSW.mdl",
+  "tint": [255, 0, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedRockTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -480,6 +862,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.55,
   "model": "buildings\\other\\NerubianZiggurat\\NerubianZiggurat.mdl",
+  "tint": [255, 0, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedFrostTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -536,6 +919,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 3.0,
   "model": "Objects\\InventoryItems\\ThunderLizardEgg\\ThunderLizardEgg.mdl",
+  "tint": [255, 0, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedDeathTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -592,6 +976,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.5,
   "model": "Doodads\\Icecrown\\Rocks\\Icecrown_Crystal\\Icecrown_Crystal1.mdl",
+  "tint": [255, 0, 150],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedEnergyTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -648,6 +1033,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.75,
   "model": "Doodads\\Icecrown\\Rocks\\Icecrown_Crystal\\Icecrown_Crystal1.mdl",
+  "tint": [255, 0, 175],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedFlameTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -733,6 +1119,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.54,
   "model": "Doodads\\Ruins\\Rocks\\Ruins_Rock\\Ruins_Rock3.mdl",
+  "tint": [50, 125, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedRockTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -783,6 +1170,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.55,
   "model": "Doodads\\Northrend\\Rocks\\North_Rocks\\North_Rocks8.mdl",
+  "tint": [100, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedRockTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -839,6 +1227,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 1.15,
   "model": "Doodads\\Ruins\\Props\\Stone\\Stone2.mdl",
+  "tint": [0, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedFrostTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -895,6 +1284,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 3.0,
   "model": "Objects\\InventoryItems\\ThunderLizardEgg\\ThunderLizardEgg.mdl",
+  "tint": [0, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedDeathTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -951,6 +1341,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.43,
   "model": "Doodads\\Icecrown\\Rocks\\Icecrown_Crystal\\Icecrown_Crystal5.mdl",
+  "tint": [0, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedEnergyTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -1007,6 +1398,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.65,
   "model": "Doodads\\Icecrown\\Rocks\\Icecrown_Crystal\\Icecrown_Crystal5.mdl",
+  "tint": [0, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedFlameTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -1087,6 +1479,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.8,
   "model": "Doodads\\Ashenvale\\Rocks\\AshenRock\\AshenRock2.mdl",
+  "tint": [255, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedRockTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -1163,6 +1556,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.6,
   "model": "Doodads\\Felwood\\Structures\\FelwoodRuinsBlocks\\FelwoodRuinsBlocks.mdl",
+  "tint": [255, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedRockTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -1240,6 +1634,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": null,
   "model": "Doodads\\Cityscape\\Structures\\City_LowWall_ShortEndCap\\City_LowWall_ShortEndCap.mdl",
+  "tint": [255, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedFrostTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -1317,6 +1712,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 3.0,
   "model": "Objects\\InventoryItems\\ThunderLizardEgg\\ThunderLizardEgg.mdl",
+  "tint": [255, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedDeathTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -1394,6 +1790,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.5,
   "model": "Doodads\\Icecrown\\Rocks\\Icecrown_Crystal\\Icecrown_Crystal3.mdl",
+  "tint": [255, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedEnergyTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -1471,6 +1868,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.95,
   "model": "Doodads\\Icecrown\\Rocks\\Icecrown_Crystal\\Icecrown_Crystal3.mdl",
+  "tint": [255, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedFlameTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -1547,6 +1945,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": null,
   "model": "Doodads\\Barrens\\Structures\\RuinedChunk\\RuinedChunk1.mdl",
+  "tint": [0, 255, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedRockTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -1628,6 +2027,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 1.15,
   "model": "Doodads\\Ruins\\Props\\RuinsPillar\\RuinsPillar3.mdl",
+  "tint": [255, 255, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedRockTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -1710,6 +2110,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 1.3,
   "model": "Doodads\\Ruins\\Props\\RuinsPillar\\RuinsPillar2.mdl",
+  "tint": [255, 255, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedFrostTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -1792,6 +2193,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 3.0,
   "model": "Objects\\InventoryItems\\ThunderLizardEgg\\ThunderLizardEgg.mdl",
+  "tint": [0, 255, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedDeathTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -1874,6 +2276,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.5,
   "model": "Doodads\\Icecrown\\Rocks\\Icecrown_Crystal\\Icecrown_Crystal4.mdl",
+  "tint": [0, 255, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedEnergyTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -1956,6 +2359,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.8,
   "model": "Doodads\\Icecrown\\Rocks\\Icecrown_Crystal\\Icecrown_Crystal4.mdl",
+  "tint": [50, 255, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedFlameTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -2037,6 +2441,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.4,
   "model": "Doodads\\Ruins\\Rocks\\Ruins_Rock\\Ruins_Rock0.mdl",
+  "tint": [255, 20, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedRockTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -2127,6 +2532,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": null,
   "model": "Doodads\\Icecrown\\Props\\IceCrownPillar\\IceCrownPillar1.mdl",
+  "tint": [200, 150, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedRockTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -2200,6 +2606,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": null,
   "model": "Doodads\\Icecrown\\Rocks\\IceBlock\\IceBlock1.mdl",
+  "tint": [255, 125, 150],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedFrostTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -2273,6 +2680,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 3.0,
   "model": "Objects\\InventoryItems\\ThunderLizardEgg\\ThunderLizardEgg.mdl",
+  "tint": [200, 150, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedDeathTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -2346,6 +2754,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.5,
   "model": "Doodads\\Icecrown\\Rocks\\Icecrown_Crystal\\Icecrown_Crystal2.mdl",
+  "tint": [225, 100, 175],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedEnergyTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -2419,6 +2828,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.75,
   "model": "Doodads\\Icecrown\\Rocks\\Icecrown_Crystal\\Icecrown_Crystal2.mdl",
+  "tint": [255, 100, 175],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedFlameTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -2491,6 +2901,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 1.2,
   "model": "Doodads\\Outland\\Rocks\\RubbleRock\\RubbleRock4.mdl",
+  "tint": [255, 100, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedRockTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -2566,6 +2977,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.4,
   "model": "Doodads\\Dungeon\\Rocks\\DungeonStalagmite\\DungeonStalagmite3.mdl",
+  "tint": [255, 0, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedRockTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -2642,6 +3054,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 1.35,
   "model": "Doodads\\Outland\\Rocks\\RubbleRock\\RubbleRock5.mdl",
+  "tint": [255, 200, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedFrostTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -2718,6 +3131,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 3.0,
   "model": "Objects\\InventoryItems\\ThunderLizardEgg\\ThunderLizardEgg.mdl",
+  "tint": [255, 0, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedDeathTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -2794,6 +3208,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.5,
   "model": "Doodads\\Icecrown\\Rocks\\Icecrown_Crystal\\Icecrown_Crystal0.mdl",
+  "tint": [255, 0, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedEnergyTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -2870,6 +3285,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.75,
   "model": "Doodads\\Icecrown\\Rocks\\Icecrown_Crystal\\Icecrown_Crystal0.mdl",
+  "tint": [255, 0, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedFlameTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -2944,6 +3360,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.5,
   "model": "Doodads\\Northrend\\Rocks\\North_Rocks\\North_Rocks6.mdl",
+  "tint": [0, 0, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedRockTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -3023,6 +3440,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.7,
   "model": "Doodads\\Felwood\\Structures\\FelwoodBrokenColumn\\FelwoodBrokenColumn0.mdl",
+  "tint": [0, 0, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedRockTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -3103,6 +3521,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.57,
   "model": "Doodads\\Cityscape\\Props\\City_Oblisk\\City_Oblisk.mdl",
+  "tint": [0, 0, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedFrostTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -3183,6 +3602,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 3.0,
   "model": "Objects\\InventoryItems\\ThunderLizardEgg\\ThunderLizardEgg.mdl",
+  "tint": [0, 0, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedDeathTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -3263,6 +3683,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.56,
   "model": "Doodads\\Icecrown\\Rocks\\Icecrown_Crystal\\Icecrown_Crystal6.mdl",
+  "tint": [55, 55, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedEnergyTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -3343,6 +3764,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.85,
   "model": "Doodads\\Icecrown\\Rocks\\Icecrown_Crystal\\Icecrown_Crystal6.mdl",
+  "tint": [55, 55, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedFlameTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -3422,6 +3844,7 @@ export const GEMTD_TOWERS = {
   "pathing": "PathTextures\\4x4SimpleSolid.tga",
   "scale": 0.5,
   "model": "Doodads\\Northrend\\Props\\NorthrendBrokenObilisk\\NorthrendBrokenObilisk.mdl",
+  "tint": [255, 255, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedRockTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -3491,6 +3914,7 @@ export const GEMTD_TOWERS = {
   "pathing": "PathTextures\\4x4SimpleSolid.tga",
   "scale": 1.3,
   "model": "Doodads\\Ruins\\Props\\RuinsTrash\\RuinsTrash0.mdl",
+  "tint": [255, 255, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedRockTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -3561,6 +3985,7 @@ export const GEMTD_TOWERS = {
   "pathing": "PathTextures\\4x4SimpleSolid.tga",
   "scale": 0.7,
   "model": "Doodads\\Cityscape\\Structures\\City_ColumnSingle1_Ruined\\City_ColumnSingle1_Ruined.mdl",
+  "tint": [255, 255, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedFrostTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -3631,6 +4056,7 @@ export const GEMTD_TOWERS = {
   "pathing": "PathTextures\\4x4SimpleSolid.tga",
   "scale": 3.0,
   "model": "Objects\\InventoryItems\\ThunderLizardEgg\\ThunderLizardEgg.mdl",
+  "tint": [255, 255, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedDeathTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -3701,6 +4127,7 @@ export const GEMTD_TOWERS = {
   "pathing": "PathTextures\\4x4SimpleSolid.tga",
   "scale": 0.5,
   "model": "Doodads\\Icecrown\\Rocks\\Icecrown_Crystal\\Icecrown_Crystal8.mdl",
+  "tint": [255, 255, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedEnergyTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -3771,6 +4198,7 @@ export const GEMTD_TOWERS = {
   "pathing": "PathTextures\\4x4SimpleSolid.tga",
   "scale": 0.75,
   "model": "Doodads\\Icecrown\\Rocks\\Icecrown_Crystal\\Icecrown_Crystal8.mdl",
+  "tint": [255, 255, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNAdvancedFlameTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -3837,6 +4265,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.8,
   "model": "Doodads\\Northrend\\Rocks\\North_IceClaw\\North_IceClaw6.mdl",
+  "tint": [140, 140, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNHumanArcaneTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -3899,6 +4328,7 @@ export const GEMTD_TOWERS = {
   "id": "h03Y",
   "name": "Vivid Malachite",
   "class": "special",
+  "hotkey": "R",
   "base": "hgtw",
   "hp": 100,
   "armor": 0,
@@ -3908,6 +4338,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.85,
   "model": "Doodads\\Northrend\\Rocks\\North_IceClaw\\North_IceClaw2.mdl",
+  "tint": [200, 225, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSirenAdept.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -3973,6 +4404,7 @@ export const GEMTD_TOWERS = {
   "id": "h03Z",
   "name": "Mighty Malachite",
   "class": "special",
+  "hotkey": "R",
   "base": "hgtw",
   "hp": 100,
   "armor": 0,
@@ -3982,6 +4414,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.93,
   "model": "Doodads\\Northrend\\Rocks\\North_IceClaw\\North_IceClaw1.mdl",
+  "tint": [255, 255, 75],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSirenAdept.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -4055,6 +4488,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": null,
   "model": "Doodads\\LordaeronSummer\\Props\\Grave\\Grave.mdl",
+  "tint": [255, 255, 200],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNHumanArcaneTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -4136,6 +4570,7 @@ export const GEMTD_TOWERS = {
   "id": "h02O",
   "name": "Sterling Silver",
   "class": "special",
+  "hotkey": "R",
   "base": "hctw",
   "hp": 100,
   "armor": 0,
@@ -4145,6 +4580,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 1.25,
   "model": "Doodads\\Cityscape\\Props\\CityGrave\\CityGrave3.mdl",
+  "tint": [255, 255, 200],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSirenAdept.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -4229,6 +4665,7 @@ export const GEMTD_TOWERS = {
   "id": "h033",
   "name": "Silver Knight",
   "class": "special",
+  "hotkey": "R",
   "base": "hctw",
   "hp": 100,
   "armor": 0,
@@ -4238,6 +4675,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.45,
   "model": "Doodads\\Cityscape\\Props\\KnightStatueA\\KnightStatueA.mdl",
+  "tint": [255, 255, 200],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSirenAdept.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -4330,6 +4768,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 2.15,
   "model": "Units\\Human\\Phoenix\\PhoenixEgg.mdl",
+  "tint": [255, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNHumanArcaneTower.blp",
   "weaponsEnabled": 0,
   "attack": null,
@@ -4405,6 +4844,7 @@ export const GEMTD_TOWERS = {
   "id": "h02M",
   "name": "Blood Star",
   "class": "special",
+  "hotkey": "R",
   "base": "hctw",
   "hp": 100,
   "armor": 0,
@@ -4414,6 +4854,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 2.4,
   "model": "Units\\Human\\Phoenix\\PhoenixEgg.mdl",
+  "tint": [255, 125, 175],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSirenAdept.blp",
   "weaponsEnabled": 0,
   "attack": null,
@@ -4492,6 +4933,7 @@ export const GEMTD_TOWERS = {
   "id": "e006",
   "name": "Fire Star",
   "class": "special",
+  "hotkey": "R",
   "base": "ensh",
   "hp": 100,
   "armor": 0,
@@ -4501,6 +4943,7 @@ export const GEMTD_TOWERS = {
   "pathing": "PathTextures\\4x4SimpleSolid.tga",
   "scale": 1.0,
   "model": "Doodads\\Ruins\\Props\\Firepot\\Firepot.mdl",
+  "tint": [255, 0, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSirenAdept.blp",
   "weaponsEnabledFrom": "tooltip",
   "weaponsEnabled": 1,
@@ -4592,6 +5035,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.75,
   "model": "Doodads\\Felwood\\Props\\FelwoodObilisk\\FelwoodObilisk.mdl",
+  "tint": [100, 215, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNHumanArcaneTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -4661,6 +5105,7 @@ export const GEMTD_TOWERS = {
   "id": "h02L",
   "name": "China Jade",
   "class": "special",
+  "hotkey": "R",
   "base": "hgtw",
   "hp": 100,
   "armor": 0,
@@ -4670,6 +5115,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.85,
   "model": "Doodads\\Felwood\\Props\\FelwoodObilisk\\FelwoodObilisk.mdl",
+  "tint": [0, 255, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSirenAdept.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -4742,6 +5188,7 @@ export const GEMTD_TOWERS = {
   "id": "h035",
   "name": "Lucky China Jade",
   "class": "special",
+  "hotkey": "R",
   "base": "hgtw",
   "hp": 100,
   "armor": 0,
@@ -4751,6 +5198,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": null,
   "model": "buildings\\other\\BridgeObelisk\\BridgeObelisk.mdl",
+  "tint": [50, 255, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSirenAdept.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -4852,6 +5300,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 1.5,
   "model": "Doodads\\Ashenvale\\Props\\Obelisk\\Obelisk0.mdl",
+  "tint": [150, 255, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNHumanArcaneTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -4920,6 +5369,7 @@ export const GEMTD_TOWERS = {
   "id": "h02J",
   "name": "Red Facet",
   "class": "special",
+  "hotkey": "R",
   "base": "hgtw",
   "hp": 100,
   "armor": 0,
@@ -4929,6 +5379,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 1.75,
   "model": "Doodads\\Ashenvale\\Props\\Obelisk\\Obelisk0.mdl",
+  "tint": [255, 0, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSirenAdept.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -5000,6 +5451,7 @@ export const GEMTD_TOWERS = {
   "id": "h02Q",
   "name": "Rose Quartz Crystal",
   "class": "special",
+  "hotkey": "R",
   "base": "hgtw",
   "hp": 100,
   "armor": 0,
@@ -5009,6 +5461,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 1.15,
   "model": "Doodads\\Ashenvale\\Props\\Obelisk\\Obelisk2.mdl",
+  "tint": [255, 150, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSirenAdept.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -5120,6 +5573,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": null,
   "model": "Doodads\\Cityscape\\Structures\\City_LowWall_TallEndCap\\City_LowWall_TallEndCap.mdl",
+  "tint": [0, 75, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNHumanArcaneTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -5181,6 +5635,7 @@ export const GEMTD_TOWERS = {
   "id": "h02V",
   "name": "Enchanted Emerald",
   "class": "special",
+  "hotkey": "R",
   "base": "hgtw",
   "hp": 100,
   "armor": 0,
@@ -5190,6 +5645,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 2.3,
   "model": "Doodads\\Ashenvale\\Props\\Totem\\Totem2.mdl",
+  "tint": [0, 255, 75],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSirenAdept.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -5262,6 +5718,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": null,
   "model": "Doodads\\LordaeronSummer\\Props\\Grave\\Grave.mdl",
+  "tint": [255, 255, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNHumanArcaneTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -5343,6 +5800,7 @@ export const GEMTD_TOWERS = {
   "id": "h02W",
   "name": "Egyptian Gold",
   "class": "special",
+  "hotkey": "R",
   "base": "hctw",
   "hp": 100,
   "armor": 0,
@@ -5352,6 +5810,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.85,
   "model": "Doodads\\Ruins\\Props\\RuinsObelisk\\RuinsObelisk0.mdl",
+  "tint": [255, 255, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSirenAdept.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -5443,6 +5902,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.55,
   "model": "Doodads\\Outland\\Rocks\\Outland_MagmaRock\\Outland_MagmaRock0.mdl",
+  "tint": [100, 255, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNHumanArcaneTower.blp",
   "weaponsEnabled": 0,
   "attack": null,
@@ -5514,6 +5974,7 @@ export const GEMTD_TOWERS = {
   "id": "h02N",
   "name": "Uranium 235",
   "class": "special",
+  "hotkey": "R",
   "base": "hgtw",
   "hp": 100,
   "armor": 0,
@@ -5523,6 +5984,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.55,
   "model": "Doodads\\Outland\\Rocks\\Outland_MagmaRock\\Outland_MagmaRock0.mdl",
+  "tint": [100, 255, 100],
   "icon": "ReplaceableTextures\\PassiveButtons\\PASBTNScatterRockets.blp",
   "weaponsEnabled": 2,
   "attack": null,
@@ -5647,6 +6109,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.7,
   "model": "Doodads\\Cityscape\\Props\\City_Oblisk\\City_Oblisk.mdl",
+  "tint": [255, 50, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNHumanArcaneTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -5711,6 +6174,7 @@ export const GEMTD_TOWERS = {
   "id": "h02P",
   "name": "Great Pink Diamond",
   "class": "special",
+  "hotkey": "R",
   "base": "hgtw",
   "hp": 100,
   "armor": 0,
@@ -5720,6 +6184,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.48,
   "model": "doodads\\cinematic\\IcecrownObelisk\\IcecrownObelisk.mdl",
+  "tint": [255, 50, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSirenAdept.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -5795,6 +6260,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": null,
   "model": "Doodads\\Icecrown\\Props\\IceCrownObelisk\\IceCrownObelisk1.mdl",
+  "tint": [0, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNHumanArcaneTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -5862,6 +6328,7 @@ export const GEMTD_TOWERS = {
    "cooldown": "0.75 seconds",
    "range": "850"
   },
+  "mana": {"max": 10, "start": 10, "regen": 2.25},
   "recipe": {"parts": ["h03V", "h00P", "h03S", "h009"], "lines": [9631, 9637]},
   "upgradesTo": "h041",
   "script": ["Gem_Special_Tourmaline"]
@@ -5870,6 +6337,7 @@ export const GEMTD_TOWERS = {
   "id": "h041",
   "name": "Paraiba Tourmaline Facet",
   "class": "special",
+  "hotkey": "R",
   "base": "hgtw",
   "hp": 100,
   "armor": 0,
@@ -5879,6 +6347,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.67,
   "model": "Doodads\\Icecrown\\Rocks\\Icecrown_Crystal\\Icecrown_Crystal7.mdl",
+  "tint": [0, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSirenAdept.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -5946,6 +6415,7 @@ export const GEMTD_TOWERS = {
    "cooldown": "0.75 seconds",
    "range": "875"
   },
+  "mana": {"max": 10, "start": 10, "regen": 2.75},
   "upgradeFrom": "h040",
   "upgradeCost": 275,
   "upgradeTime": 1,
@@ -5965,6 +6435,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": null,
   "model": "Doodads\\Icecrown\\Rocks\\IceBlock\\IceBlock1.mdl",
+  "tint": [50, 0, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNHumanArcaneTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -6037,6 +6508,7 @@ export const GEMTD_TOWERS = {
   "id": "h02K",
   "name": "Mystic Black Opal",
   "class": "special",
+  "hotkey": "R",
   "base": "hgtw",
   "hp": 100,
   "armor": 0,
@@ -6046,6 +6518,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.65,
   "model": "Doodads\\Ruins\\Water\\Coral\\Coral5.mdl",
+  "tint": [255, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSirenAdept.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -6129,6 +6602,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.75,
   "model": "Doodads\\Icecrown\\Props\\SpiderStatue1\\SpiderStatue1.mdl",
+  "tint": [255, 0, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNHumanArcaneTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -6191,6 +6665,7 @@ export const GEMTD_TOWERS = {
    "cooldown": "0.8 seconds",
    "range": "700"
   },
+  "mana": {"max": 10, "start": 10, "regen": 3.5},
   "recipe": {"parts": ["h00T", "h03U", "h00H"], "lines": [9647, 9653]},
   "upgradesTo": "h02U",
   "killLevels": [
@@ -6203,6 +6678,7 @@ export const GEMTD_TOWERS = {
   "id": "h02U",
   "name": "Ancient Blood Stone",
   "class": "special",
+  "hotkey": "R",
   "base": "hctw",
   "hp": 100,
   "armor": 0,
@@ -6212,6 +6688,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 1.75,
   "model": "Doodads\\Icecrown\\Props\\IceTorch\\IceTorch.mdl",
+  "tint": [255, 0, 0],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSirenAdept.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -6280,6 +6757,7 @@ export const GEMTD_TOWERS = {
    "cooldown": "0.8 seconds",
    "range": "700"
   },
+  "mana": {"max": 10, "start": 10, "regen": 3.5},
   "upgradeFrom": "h01O",
   "upgradeCost": 225,
   "upgradeTime": 1,
@@ -6319,6 +6797,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.5,
   "model": "Doodads\\Icecrown\\Rocks\\Icecrown_Crystal\\Icecrown_Crystal5.mdl",
+  "tint": [255, 200, 75],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNHumanArcaneTower.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -6400,6 +6879,7 @@ export const GEMTD_TOWERS = {
   "id": "h02R",
   "name": "Star Yellow Sapphire",
   "class": "special",
+  "hotkey": "R",
   "base": "hctw",
   "hp": 100,
   "armor": 0,
@@ -6409,6 +6889,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.8,
   "model": "Doodads\\Icecrown\\Rocks\\Icecrown_Crystal\\Icecrown_Crystal3.mdl",
+  "tint": [255, 255, 125],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSirenAdept.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -6508,6 +6989,7 @@ export const GEMTD_TOWERS = {
   "pathing": "stock",
   "scale": 0.6,
   "model": "Doodads\\BlackCitadel\\Props\\BlackCitadelStatue\\BlackCitadelStatue.mdl",
+  "tint": [255, 75, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNArchimonde.blp",
   "weaponsEnabled": 1,
   "attack": {
@@ -6582,6 +7064,7 @@ export const GEMTD_TOWERS = {
   "pathing": "",
   "scale": null,
   "model": "Doodads\\Barrens\\Props\\Barrens_Bones\\Barrens_Bones4.mdl",
+  "tint": [255, 255, 255],
   "icon": null,
   "weaponsEnabled": 1,
   "attack": {
@@ -6669,6 +7152,7 @@ export const GEMTD_TOWERS = {
   "pathing": "",
   "scale": 1.25,
   "model": "Doodads\\Outland\\Props\\Grate\\Grate1.mdl",
+  "tint": [255, 255, 255],
   "icon": null,
   "weaponsEnabled": 1,
   "attack": {
@@ -6776,6 +7260,7 @@ export const GEMTD_TOWERS = {
   "pathing": "",
   "scale": 1.2,
   "model": "Doodads\\BlackCitadel\\Props\\RuneArt\\RuneArt1.mdl",
+  "tint": [255, 255, 255],
   "icon": null,
   "weaponsEnabled": 1,
   "attack": {
@@ -6868,6 +7353,7 @@ export const GEMTD_TOWERS = {
    "cooldown": "0.33 seconds",
    "range": "Melee"
   },
+  "mana": {"max": 30, "start": 30, "regen": 4.0},
   "stockMissing": ["uacq", "ubs1", "udef", "udp1", "udty", "upoi", "utc1"],
   "recipe": {"parts": ["n009", "n008"], "lines": [4106, 4112]},
   "killLevels": [
@@ -6908,6 +7394,7 @@ export const GEMTD_TOWERS = {
   "pathing": "",
   "scale": 0.4,
   "model": "Doodads\\Terrain\\DalaranMagicalPen\\DalaranMagicalPen.mdl",
+  "tint": [0, 0, 0],
   "icon": null,
   "weaponsEnabled": 1,
   "attack": {
@@ -7089,6 +7576,7 @@ export const GEMTD_TOWERS = {
   "pathing": "",
   "scale": 0.29,
   "model": "Doodads\\Ruins\\Props\\Ruins_NagaCircle\\Ruins_NagaCircle.mdl",
+  "tint": [255, 0, 255],
   "icon": null,
   "weaponsEnabled": 2,
   "attack": null,
@@ -7169,6 +7657,7 @@ export const GEMTD_TOWERS = {
   "pathing": "",
   "scale": 2.2,
   "model": "Doodads\\BlackCitadel\\Props\\RuneArt\\RuneArt6.mdl",
+  "tint": [255, 255, 255],
   "icon": null,
   "weaponsEnabled": 1,
   "attack": {
@@ -7255,6 +7744,7 @@ export const GEMTD_TOWERS = {
    "cooldown": "0.5 seconds",
    "range": "Melee"
   },
+  "mana": {"max": 20, "start": 20, "regen": 4.0},
   "stockMissing": ["uacq", "ubs1", "udef", "udp1", "udty", "upoi", "utc1"],
   "recipe": {"parts": ["h03R", "h007", "h008"], "normal": "h03R", "flawed": ["h007", "h008"], "lines": [4130, 4135]},
   "partOf": ["n00A"],
@@ -7273,6 +7763,7 @@ export const GEMTD_TOWERS = {
   "pathing": "",
   "scale": null,
   "model": null,
+  "tint": [50, 50, 125],
   "icon": null,
   "weaponsEnabled": 1,
   "attack": {
@@ -7368,6 +7859,7 @@ export const GEMTD_TOWERS = {
   "pathing": "",
   "scale": 1.2,
   "model": "Doodads\\Felwood\\Plants\\Felwood_Thorns\\Felwood_Thorns6.mdl",
+  "tint": [255, 255, 255],
   "icon": null,
   "weaponsEnabled": 1,
   "attack": {
@@ -7429,6 +7921,7 @@ export const GEMTD_TOWERS = {
    "cooldown": "0.05 seconds",
    "range": "Melee"
   },
+  "mana": {"max": 5, "start": 5, "regen": 4.0},
   "stockMissing": ["ua1b", "uacq", "ubs1", "udef", "udp1", "udty", "upoi", "utc1"],
   "recipe": {
    "parts": ["h00J", "h03S", "h00A", "e001"],
@@ -7453,6 +7946,7 @@ export const GEMTD_TOWERS = {
   "pathing": "",
   "scale": null,
   "model": "Doodads\\Underground\\Props\\GCracks\\GCracks3.mdl",
+  "tint": [255, 255, 255],
   "icon": null,
   "weaponsEnabled": 1,
   "attack": {
@@ -7547,6 +8041,7 @@ export const GEMTD_TOWERS = {
   "pathing": "",
   "scale": 2.25,
   "model": "Doodads\\LordaeronSummer\\Plants\\LillyPad\\LillyPad.mdl",
+  "tint": [255, 50, 255],
   "icon": null,
   "weaponsEnabled": 1,
   "attack": {
@@ -7648,6 +8143,7 @@ export const GEMTD_TOWERS = {
   "pathing": "",
   "scale": null,
   "model": "Doodads\\Northrend\\Props\\North_Bones\\North_Bones0.mdl",
+  "tint": [100, 100, 255],
   "icon": null,
   "weaponsEnabled": 1,
   "attack": {
@@ -7739,6 +8235,7 @@ export const GEMTD_TOWERS = {
   "pathing": "",
   "scale": 0.29,
   "model": "Doodads\\Ruins\\Props\\Ruins_NagaCircle\\Ruins_NagaCircle.mdl",
+  "tint": [255, 255, 255],
   "icon": null,
   "weaponsEnabled": 1,
   "attack": {
@@ -7925,6 +8422,7 @@ export const GEMTD_ABILITIES = {
   "perLevel": [{"ahdu": 0, "amcs": 0, "adur": 0}],
   "stock": null,
   "title": "Remove Rock",
+  "hotkey": "R",
   "usedBy": ["h00G"],
   "scriptLines": [13782]
  },
@@ -7938,6 +8436,7 @@ export const GEMTD_ABILITIES = {
   "perLevel": [{"acdn": 10, "amcs": 0}],
   "stock": null,
   "title": "Keep",
+  "hotkey": "Z",
   "usedBy": [],
   "scriptLines": [10918, 10926, 13511]
  },
@@ -8237,6 +8736,7 @@ export const GEMTD_ABILITIES = {
   "perLevel": [{"aare": 0, "atar": "", "acdn": 1, "Tau1": 1}],
   "stock": {"Area1": 450, "Cool1": 15, "DataA1": 10, "code": "Atau", "targs1": "air,ground,enemy,vuln,invu"},
   "title": "Combine Special",
+  "hotkey": "E",
   "usedBy": [],
   "scriptLines": [8947, 10933, 14356]
  },
@@ -9161,6 +9661,7 @@ export const GEMTD_ABILITIES = {
   "perLevel": [{"acdn": 5, "Efk1": 1, "atar": "air", "amcs": 0}],
   "stock": null,
   "title": "Downgrade",
+  "hotkey": "X",
   "usedBy": [],
   "scriptLines": [5630, 8707, 10927]
  },
@@ -9211,8 +9712,10 @@ export const GEMTD_ABILITIES = {
   ],
   "stock": null,
   "title": "Teleport",
+  "hotkey": "T",
   "usedBy": ["n000", "n001", "n002", "n003", "n004", "n005", "n008", "n009", "n00A", "n00C", "n00E", "n00F"],
-  "scriptLines": [3031, 14422]
+  "scriptLines": [3031, 14422],
+  "tip": "Teleports the slate to the targeted point.\n\nA basic slate cannot stack upon a like basic slate or the combination slate it makes. A combination slate cannot stack on a like combination slate or either of the basic slates from its recipe.\n\nCan only be used once per slate."
  },
  "A02K": {
   "id": "A02K",
@@ -9293,7 +9796,8 @@ export const GEMTD_ABILITIES = {
   "stock": {"code": "Amim"},
   "title": "Slate FAQ",
   "usedBy": ["h01V"],
-  "scriptLines": []
+  "scriptLines": [],
+  "tip": "Q: What type of slates are there?\nThere are two types of slates: basic and combination.\n\nQ: How do I get basic slates?\nBasic slates are simple, and can only be acquired as a one-hit. That is, you must satisfy its recipe using only the five gems of a single build phase.\n\nQ: How do I get combination slates?\nA combination slate is made from two basic slates. Similar to a special tower, you can collect its recipe pieces over multiple rounds. Or, if you're lucky and can create both basic slates in a single build phase, you can one-hit a combination slate.\n\nQ: What is this teleport thing?\nUnlike standard towers, creeps can walk directly over slates. The teleport ability, which can only be used once, allows slates to be positioned almost anywhere you want in your maze. Keep in mind slate stacking rules (see the teleport ability on slates for details)."
  },
  "A02P": {
   "id": "A02P",
@@ -9536,7 +10040,8 @@ export const GEMTD_ABILITIES = {
   "stock": {"DataA1": 3, "Rng1": 900, "code": "Atru", "targs1": "vuln,invu"},
   "title": "Black Opal",
   "usedBy": ["h01V"],
-  "scriptLines": []
+  "scriptLines": [],
+  "tip": "Attacks both ground and air units.\n\nDamage: 25 physical damage\nCooldown: 1 second\nRange: 800\n \nStrength: Passively buffs friendly units within 1000 range, causing them to gain 30% physical damage.\n \nRecipe: Black Opal\n- Perfect Opal\n- Flawless Diamond\n- Normal Aquamarine"
  },
  "A03A": {
   "id": "A03A",
@@ -9574,6 +10079,7 @@ export const GEMTD_ABILITIES = {
   ],
   "stock": null,
   "title": "Range Check",
+  "hotkey": "C",
   "usedBy": [
    "h003", "h00A", "h00K", "h00P", "h00X", "h015", "h016", "h019", "h029", "h02J", "h02K", "h02M", "h02N", "h02Q",
    "h02R", "h02X", "h030", "h03W", "h040", "h041", "h04A", "n004", "n005", "n00C", "n00E", "n00F"
@@ -9697,7 +10203,8 @@ export const GEMTD_ABILITIES = {
   "stock": {"DataA1": 3, "Rng1": 900, "code": "Atru", "targs1": "vuln,invu"},
   "title": "Paraiba Tourmaline",
   "usedBy": ["h01V"],
-  "scriptLines": []
+  "scriptLines": [],
+  "tip": "Attacks both ground and air units.\n\nDamage: 10 - 400 physical damage\nCooldown: 0.75 seconds\nRange: 850\n \nFrost Nova: Creates a chilling area that deals 250 spell damage to the target and 125 spell damage to other units within 200 range. Debuffs damaged units, causing them to lose 20% movement speed for 5 seconds. Has a 20% chance to trigger on attack.\n \nWeaken: Passively debuffs enemy ground units within 600 range, causing them to lose 4 armor.\n \nRecipe: Paraiba Tourmaline\n- Perfect Aquamarine\n- Flawless Opal\n- Flawed Aquamarine\n- Flawed Emerald"
  },
  "A03J": {
   "id": "A03J",
@@ -10825,6 +11332,7 @@ export const GEMTD_ABILITIES = {
   "perLevel": [{"aare": 0, "atar": "", "acdn": 1, "Tau1": 1}],
   "stock": {"Area1": 450, "Cool1": 15, "DataA1": 10, "code": "Atau", "targs1": "air,ground,enemy,vuln,invu"},
   "title": "Combine Special",
+  "hotkey": "E",
   "usedBy": [],
   "scriptLines": [5522, 12119]
  },
@@ -11028,6 +11536,7 @@ export const GEMTD_ABILITIES = {
   "perLevel": [{"Ndt1": 0, "Ans5": "neutralspell"}],
   "stock": null,
   "title": "Extra Chance Cancel",
+  "hotkey": "C",
   "usedBy": [],
   "scriptLines": [7936]
  },
@@ -11041,6 +11550,7 @@ export const GEMTD_ABILITIES = {
   "perLevel": [{"Eev1": 0}],
   "stock": {"DataA1": 0.15, "code": "AEev"},
   "title": "Extra Chance Cancel",
+  "hotkey": "C",
   "usedBy": [],
   "scriptLines": [7937]
  },
@@ -11054,8 +11564,10 @@ export const GEMTD_ABILITIES = {
   "perLevel": [{"Eev1": 0}],
   "stock": {"DataA1": 0.15, "code": "AEev"},
   "title": "Extra Chance Cancel",
+  "hotkey": "C",
   "usedBy": ["h01V"],
-  "scriptLines": [7935]
+  "scriptLines": [7935],
+  "tip": "Cancels Extra Chance, clearing the currently set target and refunding gold."
  },
  "GMIB": {
   "id": "GMIB",
@@ -11067,7 +11579,8 @@ export const GEMTD_ABILITIES = {
   "stock": {"DataA1": 0.15, "code": "AEev"},
   "title": "Extra Chance Information",
   "usedBy": ["h01V"],
-  "scriptLines": []
+  "scriptLines": [],
+  "tip": "- The current target is shown on the board in white, indicating that Extra Chance is active. The previous target is shown in grey when no current target is set.\n- There are two Extra Chance classes: Perfects and Slates.\n- The bonus starts at 0x, and will increase by 1x only when the current target is in the same class as the previous target.\n- Not using Extra Chance for a round will cause the bonus to decrease by 1x.\n- Hitting the target will cause the bonus to decrease by 4x. If this would reduce the bonus below 0x, then the target and bonus are cleared."
  },
  "GMSB": {
   "id": "GMSB",
@@ -11078,6 +11591,7 @@ export const GEMTD_ABILITIES = {
   "perLevel": [{"Ndt1": 125, "Ans5": "fanofknives"}],
   "stock": null,
   "title": "Extra Chance Slate",
+  "hotkey": "S",
   "usedBy": [],
   "scriptLines": [7922]
  },
@@ -11091,6 +11605,7 @@ export const GEMTD_ABILITIES = {
   "perLevel": [{"Eev1": 0}],
   "stock": {"DataA1": 0.15, "code": "AEev"},
   "title": "Extra Chance Slate",
+  "hotkey": "S",
   "usedBy": [],
   "scriptLines": [7923]
  },
@@ -11104,8 +11619,10 @@ export const GEMTD_ABILITIES = {
   "perLevel": [{"Eev1": 0}],
   "stock": {"DataA1": 0.15, "code": "AEev"},
   "title": "Extra Chance Slate",
+  "hotkey": "S",
   "usedBy": ["h01V"],
-  "scriptLines": [7921]
+  "scriptLines": [7921],
+  "tip": "Sets the target to the chosen base slate, increasing chances to get the component Normal and Flawed pieces of both base slates that make a combination."
  },
  "GMTB": {
   "id": "GMTB",
@@ -11116,6 +11633,7 @@ export const GEMTD_ABILITIES = {
   "perLevel": [{"Ndt1": 175, "Ans5": "thunderclap"}],
   "stock": null,
   "title": "Extra Chance Type",
+  "hotkey": "T",
   "usedBy": [],
   "scriptLines": [7950]
  },
@@ -11129,6 +11647,7 @@ export const GEMTD_ABILITIES = {
   "perLevel": [{"Eev1": 0}],
   "stock": {"DataA1": 0.15, "code": "AEev"},
   "title": "Extra Chance Type",
+  "hotkey": "T",
   "usedBy": [],
   "scriptLines": [7951]
  },
@@ -11142,8 +11661,10 @@ export const GEMTD_ABILITIES = {
   "perLevel": [{"Eev1": 0}],
   "stock": {"DataA1": 0.15, "code": "AEev"},
   "title": "Extra Chance Type",
+  "hotkey": "T",
   "usedBy": ["h01V"],
-  "scriptLines": [7949]
+  "scriptLines": [7949],
+  "tip": "Sets the target to the selected Perfect, increasing the chances to get all qualities of the chosen type."
  },
  "GSAA": {
   "id": "GSAA",
@@ -11170,8 +11691,10 @@ export const GEMTD_ABILITIES = {
   ],
   "stock": null,
   "title": "Swap",
+  "hotkey": "W",
   "usedBy": ["u000"],
-  "scriptLines": [4445, 5141, 11181, 11189, 11204]
+  "scriptLines": [4445, 5141, 11181, 11189, 11204],
+  "tip": "Provides the ability to swap the location of any two towers or rocks. Unless completed within 10 seconds, this action will reset.\n\nMark a tower to be swapped."
  },
  "GSAB": {
   "id": "GSAB",
@@ -11198,6 +11721,7 @@ export const GEMTD_ABILITIES = {
   ],
   "stock": null,
   "title": "Swap",
+  "hotkey": "W",
   "usedBy": [],
   "scriptLines": [4411, 4420, 4444, 5140, 11205]
  },
@@ -11210,6 +11734,7 @@ export const GEMTD_ABILITIES = {
   "perLevel": [{"Ndt1": 0, "Ans5": "neutralspell"}],
   "stock": null,
   "title": "Combine (x2)",
+  "hotkey": "C",
   "usedBy": [],
   "scriptLines": [6604, 10928]
  },
@@ -11222,6 +11747,7 @@ export const GEMTD_ABILITIES = {
   "perLevel": [{"Ndt1": 0, "Ans5": "voodoo"}],
   "stock": null,
   "title": "Combine (x3)",
+  "hotkey": "V",
   "usedBy": [],
   "scriptLines": [6608, 10929]
  },
@@ -11234,6 +11760,7 @@ export const GEMTD_ABILITIES = {
   "perLevel": [{"Ndt1": 0, "Ans5": "starfall"}],
   "stock": null,
   "title": "Combine (x4)",
+  "hotkey": "V",
   "usedBy": [],
   "scriptLines": [6606, 10930]
  },
@@ -11246,6 +11773,7 @@ export const GEMTD_ABILITIES = {
   "perLevel": [{"Ndt1": 0, "Ans5": "scout"}],
   "stock": null,
   "title": "Keep Slate Combination",
+  "hotkey": " ",
   "usedBy": [],
   "scriptLines": [10932, 11334]
  },
@@ -11258,6 +11786,7 @@ export const GEMTD_ABILITIES = {
   "perLevel": [{"Ndt1": 0, "Ans5": "roar"}],
   "stock": null,
   "title": "Keep Slate",
+  "hotkey": " ",
   "usedBy": [],
   "scriptLines": [10931, 11332]
  },
@@ -11689,6 +12218,7 @@ export const GEMTD_LEVELS = [
   "points": 1,
   "scale": null,
   "model": "units\\critters\\Rat\\Rat.mdl",
+  "tint": [255, 255, 255],
   "icon": null,
   "level": 1,
   "count": 10
@@ -11718,6 +12248,7 @@ export const GEMTD_LEVELS = [
   "points": 1,
   "scale": null,
   "model": "units\\critters\\Skink\\Skink.mdl",
+  "tint": [255, 255, 255],
   "icon": null,
   "level": 2,
   "count": 10
@@ -11747,6 +12278,7 @@ export const GEMTD_LEVELS = [
   "points": 1,
   "scale": null,
   "model": "units\\creeps\\Zombie\\Zombie.mdl",
+  "tint": [255, 255, 255],
   "icon": null,
   "level": 3,
   "count": 10
@@ -11776,6 +12308,7 @@ export const GEMTD_LEVELS = [
   "points": 2,
   "scale": 0.6,
   "model": "units\\undead\\Gargoyle\\Gargoyle.mdl",
+  "tint": [255, 255, 255],
   "icon": null,
   "level": 4,
   "count": 10
@@ -11805,6 +12338,7 @@ export const GEMTD_LEVELS = [
   "points": 2,
   "scale": 0.5,
   "model": "buildings\\nightelf\\AncientOfWonder\\AncientOfWonder.mdl",
+  "tint": [255, 255, 255],
   "icon": null,
   "level": 5,
   "count": 10
@@ -11834,6 +12368,7 @@ export const GEMTD_LEVELS = [
   "points": 2,
   "scale": 0.65,
   "model": "units\\nightelf\\MountainGiant\\MountainGiant.mdl",
+  "tint": [255, 255, 255],
   "icon": null,
   "level": 6,
   "count": 10
@@ -11863,6 +12398,7 @@ export const GEMTD_LEVELS = [
   "points": 2,
   "scale": 1.3,
   "model": "units\\creeps\\MurlocMutant\\MurlocMutant_V1.mdl",
+  "tint": [255, 255, 255],
   "icon": null,
   "level": 7,
   "count": 10
@@ -11892,6 +12428,7 @@ export const GEMTD_LEVELS = [
   "points": 3,
   "scale": 0.6,
   "model": "units\\creeps\\GoblinZeppelin\\GoblinZeppelin.mdl",
+  "tint": [255, 255, 255],
   "icon": null,
   "level": 8,
   "count": 10
@@ -11921,6 +12458,7 @@ export const GEMTD_LEVELS = [
   "points": 3,
   "scale": 1.2,
   "model": "units\\creeps\\Medivh\\Medivh.mdl",
+  "tint": [255, 255, 255],
   "icon": null,
   "level": 9,
   "count": 10
@@ -11950,6 +12488,7 @@ export const GEMTD_LEVELS = [
   "points": 3,
   "scale": 1.2,
   "model": "units\\human\\Militia\\Militia.mdl",
+  "tint": [255, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSpiderGreen.blp",
   "level": 10,
   "count": 10
@@ -11979,6 +12518,7 @@ export const GEMTD_LEVELS = [
   "points": 3,
   "scale": null,
   "model": "units\\naga\\NagaMyrmidon\\NagaMyrmidon.mdl",
+  "tint": [255, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSpiderGreen.blp",
   "level": 11,
   "count": 10
@@ -12008,6 +12548,7 @@ export const GEMTD_LEVELS = [
   "points": 4,
   "scale": 0.8,
   "model": "units\\creeps\\GreenDragonWelp\\GreenDragonWelp.mdl",
+  "tint": [255, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSpiderGreen.blp",
   "level": 12,
   "count": 10
@@ -12037,6 +12578,7 @@ export const GEMTD_LEVELS = [
   "points": 4,
   "scale": null,
   "model": "units\\creeps\\Nerubian\\Nerubian.mdl",
+  "tint": [255, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSpiderGreen.blp",
   "level": 13,
   "count": 10
@@ -12066,6 +12608,7 @@ export const GEMTD_LEVELS = [
   "points": 4,
   "scale": null,
   "model": "units\\creeps\\OgreLord\\OgreLord.mdl",
+  "tint": [255, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSpiderGreen.blp",
   "level": 14,
   "count": 10
@@ -12095,6 +12638,7 @@ export const GEMTD_LEVELS = [
   "points": 4,
   "scale": null,
   "model": "units\\demon\\FelgaurdBlue\\FelgaurdBlue.mdl",
+  "tint": [255, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSpiderGreen.blp",
   "level": 15,
   "count": 10
@@ -12124,6 +12668,7 @@ export const GEMTD_LEVELS = [
   "points": 5,
   "scale": 0.8,
   "model": "units\\nightelf\\Hippogryph\\Hippogryph.mdl",
+  "tint": [255, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSpiderGreen.blp",
   "level": 16,
   "count": 10
@@ -12153,6 +12698,7 @@ export const GEMTD_LEVELS = [
   "points": 5,
   "scale": null,
   "model": "units\\orc\\WolfRider\\WolfRider.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSpiderGreen.blp",
   "level": 17,
   "count": 10
@@ -12182,6 +12728,7 @@ export const GEMTD_LEVELS = [
   "points": 5,
   "scale": null,
   "model": "units\\creeps\\RazorManeChief\\RazorManeChief.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSpiderGreen.blp",
   "level": 18,
   "count": 10
@@ -12211,6 +12758,7 @@ export const GEMTD_LEVELS = [
   "points": 5,
   "scale": null,
   "model": "Units\\Creeps\\SeaElemental\\SeaElemental.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNSpiderGreen.blp",
   "level": 19,
   "count": 10
@@ -12240,6 +12788,7 @@ export const GEMTD_LEVELS = [
   "points": 6,
   "scale": 0.8,
   "model": "units\\nightelf\\RiddenHippogryph\\RiddenHippogryph.mdl",
+  "tint": [255, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTroll.blp",
   "level": 20,
   "count": 10
@@ -12269,6 +12818,7 @@ export const GEMTD_LEVELS = [
   "points": 6,
   "scale": null,
   "model": "units\\creeps\\RevenantOfTheWaves\\RevenantOfTheWaves.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTroll.blp",
   "level": 21,
   "count": 10
@@ -12298,6 +12848,7 @@ export const GEMTD_LEVELS = [
   "points": 6,
   "scale": null,
   "model": "units\\human\\WarWagon\\WarWagon_V1.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTroll.blp",
   "level": 22,
   "count": 10
@@ -12327,6 +12878,7 @@ export const GEMTD_LEVELS = [
   "points": 6,
   "scale": null,
   "model": "units\\creeps\\SkeletonOrc\\SkeletonOrc.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTroll.blp",
   "level": 23,
   "count": 10
@@ -12356,6 +12908,7 @@ export const GEMTD_LEVELS = [
   "points": 7,
   "scale": 0.8,
   "model": "units\\creeps\\NetherDragon\\NetherDragon.mdl",
+  "tint": [255, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTroll.blp",
   "level": 24,
   "count": 10
@@ -12385,6 +12938,7 @@ export const GEMTD_LEVELS = [
   "points": 7,
   "scale": null,
   "model": "units\\creeps\\SludgeMonster\\SludgeMonster.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTroll.blp",
   "level": 25,
   "count": 10
@@ -12414,6 +12968,7 @@ export const GEMTD_LEVELS = [
   "points": 7,
   "scale": null,
   "model": "units\\orc\\spiritwalker\\spiritwalker.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTroll.blp",
   "level": 26,
   "count": 10
@@ -12443,6 +12998,7 @@ export const GEMTD_LEVELS = [
   "points": 7,
   "scale": null,
   "model": "units\\nightelf\\HeroMoonPriestess\\HeroMoonPriestess.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTroll.blp",
   "level": 27,
   "count": 10
@@ -12472,6 +13028,7 @@ export const GEMTD_LEVELS = [
   "points": 8,
   "scale": 1.3,
   "model": "units\\critters\\SnowOwl\\SnowOwl.mdl",
+  "tint": [255, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTroll.blp",
   "level": 28,
   "count": 10
@@ -12501,6 +13058,7 @@ export const GEMTD_LEVELS = [
   "points": 8,
   "scale": 0.75,
   "model": "Units\\Creeps\\SeaTurtleRange\\SeaTurtleRange.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTroll.blp",
   "level": 29,
   "count": 10
@@ -12530,6 +13088,7 @@ export const GEMTD_LEVELS = [
   "points": 8,
   "scale": null,
   "model": "units\\creeps\\OgreOneHeaded\\OgreOneHeaded.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTrollShadowPriest.blp",
   "level": 30,
   "count": 10
@@ -12559,6 +13118,7 @@ export const GEMTD_LEVELS = [
   "points": 8,
   "scale": null,
   "model": "Units\\Creeps\\PandarenBrewmaster\\PandarenBrewmaster.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTrollShadowPriest.blp",
   "level": 31,
   "count": 10
@@ -12588,6 +13148,7 @@ export const GEMTD_LEVELS = [
   "points": 9,
   "scale": 0.8,
   "model": "units\\creeps\\BlackDragon\\BlackDragon.mdl",
+  "tint": [255, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTrollShadowPriest.blp",
   "level": 32,
   "count": 10
@@ -12617,6 +13178,7 @@ export const GEMTD_LEVELS = [
   "points": 9,
   "scale": null,
   "model": "units\\creeps\\OrcWarlock\\OrcWarlock.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTrollShadowPriest.blp",
   "level": 33,
   "count": 10
@@ -12646,6 +13208,7 @@ export const GEMTD_LEVELS = [
   "points": 9,
   "scale": null,
   "model": "units\\demon\\Demoness\\Demoness.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTrollShadowPriest.blp",
   "level": 34,
   "count": 10
@@ -12675,6 +13238,7 @@ export const GEMTD_LEVELS = [
   "points": 9,
   "scale": null,
   "model": "Units\\Undead\\EvilSylvanas\\EvilSylvanas.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTrollShadowPriest.blp",
   "level": 35,
   "count": 10
@@ -12704,6 +13268,7 @@ export const GEMTD_LEVELS = [
   "points": 10,
   "scale": 0.8,
   "model": "units\\creeps\\RedDragon\\RedDragon.mdl",
+  "tint": [255, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTrollShadowPriest.blp",
   "level": 36,
   "count": 10
@@ -12733,6 +13298,7 @@ export const GEMTD_LEVELS = [
   "points": 10,
   "scale": null,
   "model": "units\\orc\\Tauren\\Tauren.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTrollShadowPriest.blp",
   "level": 37,
   "count": 10
@@ -12762,6 +13328,7 @@ export const GEMTD_LEVELS = [
   "points": 10,
   "scale": null,
   "model": "units\\orc\\HeroTaurenChieftain\\HeroTaurenChieftain.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTrollShadowPriest.blp",
   "level": 38,
   "count": 10
@@ -12791,6 +13358,7 @@ export const GEMTD_LEVELS = [
   "points": 10,
   "scale": null,
   "model": "units\\critters\\VillagerMan\\VillagerMan.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTrollShadowPriest.blp",
   "level": 39,
   "count": 10
@@ -12820,6 +13388,7 @@ export const GEMTD_LEVELS = [
   "points": 11,
   "scale": 0.8,
   "model": "units\\orc\\SpiritWyvern\\SpiritWyvern.mdl",
+  "tint": [255, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTrollShadowPriest.blp",
   "level": 40,
   "count": 10
@@ -12849,6 +13418,7 @@ export const GEMTD_LEVELS = [
   "points": 11,
   "scale": null,
   "model": "units\\undead\\Abomination\\Abomination.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTrollShadowPriest.blp",
   "level": 41,
   "count": 10
@@ -12878,6 +13448,7 @@ export const GEMTD_LEVELS = [
   "points": 16,
   "scale": null,
   "model": "units\\creeps\\Medivh\\Medivh.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTrollShadowPriest.blp",
   "level": 42,
   "count": 10
@@ -12907,6 +13478,7 @@ export const GEMTD_LEVELS = [
   "points": 16,
   "scale": null,
   "model": "Units\\Creeps\\MurgulShadowCaster\\MurgulShadowCaster.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTrollShadowPriest.blp",
   "level": 43,
   "count": 10
@@ -12936,6 +13508,7 @@ export const GEMTD_LEVELS = [
   "points": 16,
   "scale": 0.8,
   "model": "units\\nightelf\\Wisp\\Wisp.mdl",
+  "tint": [255, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTrollShadowPriest.blp",
   "level": 44,
   "count": 10
@@ -12965,6 +13538,7 @@ export const GEMTD_LEVELS = [
   "points": 18,
   "scale": null,
   "model": "units\\creeps\\PolarBear\\PolarBear.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTrollShadowPriest.blp",
   "level": 45,
   "count": 10
@@ -12994,6 +13568,7 @@ export const GEMTD_LEVELS = [
   "points": 18,
   "scale": null,
   "model": "Units\\Other\\Rexxar\\Rexxar.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTrollShadowPriest.blp",
   "level": 46,
   "count": 10
@@ -13023,6 +13598,7 @@ export const GEMTD_LEVELS = [
   "points": 18,
   "scale": 0.8,
   "model": "Units\\Creeps\\Lobstrokkred\\Lobstrokkred.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTrollShadowPriest.blp",
   "level": 47,
   "count": 10
@@ -13052,6 +13628,7 @@ export const GEMTD_LEVELS = [
   "points": 20,
   "scale": 0.8,
   "model": "units\\human\\phoenix\\phoenix.mdl",
+  "tint": [255, 255, 255],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTrollShadowPriest.blp",
   "level": 48,
   "count": 10
@@ -13081,6 +13658,7 @@ export const GEMTD_LEVELS = [
   "points": 20,
   "scale": null,
   "model": "units\\undead\\MeatWagon\\MeatWagon.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTrollShadowPriest.blp",
   "level": 49,
   "count": 10
@@ -13110,6 +13688,7 @@ export const GEMTD_LEVELS = [
   "points": 20,
   "scale": 1.2,
   "model": "Units\\Critters\\Marine\\Marine.mdl",
+  "tint": [255, 100, 100],
   "icon": "ReplaceableTextures\\CommandButtons\\BTNForestTrollShadowPriest.blp",
   "level": 50,
   "count": 10
@@ -13141,6 +13720,7 @@ export const GEMTD_BOSSES = {
   "points": 100,
   "scale": 1.2,
   "model": "Units\\Demon\\Warlock\\Warlock.mdl",
+  "tint": [255, 255, 255],
   "icon": null,
   "hpInPlay": 500000,
   "heroLevel": 50,
@@ -13171,6 +13751,7 @@ export const GEMTD_BOSSES = {
   "points": 100,
   "scale": 0.9,
   "model": "Units\\Demon\\DoomGuard\\DoomGuard.mdl",
+  "tint": [255, 255, 255],
   "icon": null,
   "hpInPlay": 500000,
   "heroLevel": 50,
@@ -13201,6 +13782,7 @@ export const GEMTD_BOSSES = {
   "points": 100,
   "scale": 1.08,
   "model": "Units\\Creeps\\WendigoShaman\\WendigoShaman.mdl",
+  "tint": [255, 255, 255],
   "icon": null,
   "hpInPlay": 500000,
   "heroLevel": 50,
@@ -13231,6 +13813,7 @@ export const GEMTD_BOSSES = {
   "points": 100,
   "scale": 1.35,
   "model": "Units\\Orc\\Shaman\\Shaman.mdl",
+  "tint": [255, 255, 255],
   "icon": null,
   "hpInPlay": 500000,
   "heroLevel": 50,
@@ -13261,6 +13844,7 @@ export const GEMTD_BOSSES = {
   "points": 100,
   "scale": 1.4,
   "model": "Units\\Orc\\OrcWarlockGuldan\\OrcWarlockGuldan.mdl",
+  "tint": [255, 255, 255],
   "icon": null,
   "hpInPlay": 500000,
   "heroLevel": 50,
@@ -13291,6 +13875,7 @@ export const GEMTD_BOSSES = {
   "points": 100,
   "scale": 0.82,
   "model": "Units\\NightElf\\SpiritOfVengeance\\SpiritOfVengeance.mdl",
+  "tint": [255, 255, 255],
   "icon": null,
   "hpInPlay": 500000,
   "heroLevel": 50,
@@ -13321,6 +13906,7 @@ export const GEMTD_BOSSES = {
   "points": 100,
   "scale": 1.3,
   "model": "Units\\Human\\Sorceress\\Sorceress.mdl",
+  "tint": [255, 255, 255],
   "icon": null,
   "hpInPlay": 500000,
   "heroLevel": 50,
@@ -13351,6 +13937,7 @@ export const GEMTD_BOSSES = {
   "points": 100,
   "scale": 0.62,
   "model": "Units\\Demon\\Infernal\\Infernal.dml",
+  "tint": [255, 255, 255],
   "icon": null,
   "hpInPlay": 500000,
   "heroLevel": 50,
@@ -13366,6 +13953,7 @@ export const GEMTD_ROCK = {
  "pathing": "stock (Guard Tower base)",
  "scale": 0.8,
  "model": "Doodads\\Ruins\\Rocks\\Ruins_Rock\\Ruins_Rock1.mdl",
+ "tint": [100, 100, 100],
  "abilities": ["A008"],
  "remove": {"ability": "A008", "condition": [13779, 13791], "action": [11869, 11875], "delay": 0.1},
  "createdAt": [5549, 12172],
@@ -13378,7 +13966,8 @@ export const GEMTD_RANDOM_GEM = {
  "goldCost": 0,
  "lumberCost": 1,
  "buildTime": 1,
- "tooltip": "Make sure to place 5 per round."
+ "tooltip": "Make sure to place 5 per round.",
+ "hotkey": "E"
 };
 export const GEMTD_BUILDER = {
  "id": "u000",

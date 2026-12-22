@@ -12,14 +12,14 @@
 // Per frame: the ground chunks in view (made at the current zoom, LRU), the area marks (dimmed areas of absent or
 // eliminated players, spawn and exit glows, checkpoint runes), then one depth sort of every area's towers, creeps,
 // corpses and tech area with the props in view, then missiles, particles and bars per area, then the name plates.
-import { P, K, TK, sx, sy, hexA } from '../render.js?v=ea7a424f656d';
-import { SIN, TOP, TILE } from '../level.js?v=ea7a424f656d';
-import { mulberry32 } from '../rng.js?v=ea7a424f656d';
-import { art, loadImage } from '../assets.js?v=ea7a424f656d';
-import { canvasScale, LIGHT } from '../device.js?v=ea7a424f656d';
-import { LaneRenderer, mirrorPattern } from './lanes.js?v=ea7a424f656d';
-import { PLAYER_HEX, PLAYER_TEXT, botNamed } from './common.js?v=ea7a424f656d';
-import { layoutFor, mapPlayers } from '../maps.js?v=ea7a424f656d';
+import { P, K, TK, sx, sy, hexA } from '../render.js?v=435e1b9c1d03';
+import { SIN, TOP, TILE } from '../level.js?v=435e1b9c1d03';
+import { mulberry32 } from '../rng.js?v=435e1b9c1d03';
+import { art, loadImage } from '../assets.js?v=435e1b9c1d03';
+import { canvasScale, LIGHT } from '../device.js?v=435e1b9c1d03';
+import { LaneRenderer, mirrorPattern } from './lanes.js?v=435e1b9c1d03';
+import { PLAYER_HEX, PLAYER_TEXT, botNamed } from './common.js?v=435e1b9c1d03';
+import { layoutFor, mapPlayers } from '../maps.js?v=435e1b9c1d03';
 
 const WT = 128;                 // WC3 units per tile
 const CH = 16;                  // tiles per ground chunk side
@@ -78,10 +78,12 @@ const MASK_KIND = { '.': BUILD, ',': WALK, '#': BLOCK, 'o': WALK };
 
 // ---------------------------------------------------------------- the plan of a map
 // { id, ref, areas: [area], bySlot: Map, bounds: [x0, y0, x1, y1] (world tiles) }; area: { slot, L (layout), ox, oy,
-// cols, rows, spawn {x, y}, exit {x, y}, checkpoints [{x, y}], tech [[x, y]] }
-export function worldPlan(mapId) {
-  const n = mapPlayers(mapId), layouts = [];
-  for (let s = 1; s <= n; s++) layouts.push(layoutFor(mapId, s));
+// cols, rows, spawn {x, y}, exit {x, y}, checkpoints [{x, y}], tech [[x, y]] }. layoutOf(slot): the areas' layouts
+// (Line Tower Wars' map layouts by default; Gem TD's own game passes its fields, src/gemtd/field.js gemLayout), n: how
+// many areas the map has.
+export function worldPlan(mapId, layoutOf = (s) => layoutFor(mapId, s), n = mapPlayers(mapId)) {
+  const layouts = [];
+  for (let s = 1; s <= n; s++) layouts.push(layoutOf(s));
   const ref = { x: Math.min(...layouts.map(L => L.world.x)), y: Math.max(...layouts.map(L => L.world.y)) };
   const areas = layouts.map((L, i) => {
     const ox = Math.round((L.world.x - ref.x) / WT), oy = Math.round((ref.y - L.world.y) / WT);
@@ -161,13 +163,13 @@ function mapArtOf(man, plan) {
 export async function loadBackground(plan) {
   try {
     if (plan.id === 'gemtd') {
-      const { GEMTD_MAP: M } = await import('../data/gemtd.js?v=ea7a424f656d');
+      const { GEMTD_MAP: M } = await import('../data/gemtd.js?v=435e1b9c1d03');
       const kinds = new Uint8Array(M.cols * M.rows);
       for (let r = 0; r < M.rows; r++) for (let c = 0; c < M.cols; c++) kinds[r * M.cols + c] = MASK_KIND[M.mask[r][c]] ?? BLOCK;
       return { cols: M.cols, rows: M.rows, ox: Math.round((M.origin[0] - plan.ref.x) / WT), oy: Math.round((plan.ref.y - M.origin[1]) / WT), kinds };
     }
     if (plan.id === 'ttw') {
-      const { TTW_TERRAIN: T, TTW_MAP: TM } = await import('../data/ttw.js?v=ea7a424f656d');
+      const { TTW_TERRAIN: T, TTW_MAP: TM } = await import('../data/ttw.js?v=435e1b9c1d03');
       const kinds = new Uint8Array(T.cols * T.rows), Ly = T.layers, pl = TM.playable;
       const texKind = (ch) => {
         const name = T.textures[ch.charCodeAt(0) - 97] || '';
@@ -618,7 +620,7 @@ export class WorldRenderer extends LaneRenderer {
     }
     this.auraRings(ctx, lane, vis, t);
     if (sel) {
-      if (sel.def.upgrades || sel.def.tech) this.selection(ctx, sx(sel.x), sy(sel.y), P * 0.5, sel.owner === view.me ? '#5aff4a' : '#ffd84a');
+      if (sel.def.upgrades || sel.def.tech) this.selection(ctx, sx(sel.x), sy(sel.y), P * 0.5, sel.owner === (view.player ?? view.me) ? '#5aff4a' : '#ffd84a');
       else this.selection(ctx, sx(sel.x), sy(sel.y), P * (sel.def.flying ? 0.3 : 0.34), '#ff4a3a');
       const tg = sel.attacking;
       if (tg && !tg.dead && !tg.destroyed && (lane.towers.includes(tg) || lane.creeps.includes(tg))) this.selection(ctx, sx(tg.x), sy(tg.y), P * (tg.def.upgrades ? 0.46 : 0.3), '#ff9a2a', [5, 4]);
@@ -702,7 +704,7 @@ export class WorldRenderer extends LaneRenderer {
     }
     if (!p.alive) {
       const c = cam.toScreen(sx(a.ox + a.cols / 2), sy(a.oy + a.rows / 2));
-      const text = p.label ? `${p.name} was ${p.label.toLowerCase()}` : p.left ? `${p.name} has left` : `${p.name} is out`;
+      const text = view.outText ? view.outText(p) : p.label ? `${p.name} was ${p.label.toLowerCase()}` : p.left ? `${p.name} has left` : `${p.name} is out`;
       ctx.textAlign = 'center'; ctx.font = "900 26px 'Cinzel', serif";
       ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(text, c.x, c.y);
       ctx.fillStyle = 'rgba(220,206,180,0.75)'; ctx.fillText(text, c.x, c.y);

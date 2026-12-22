@@ -1,47 +1,57 @@
 // The vs Players wire protocol between the host (src/net/host.js) and every replica (src/net/replica.js).
 // Every message is one ArrayBuffer whose first byte is its type. Control messages (lobby, chat, commands and their
 // results) carry UTF-8 JSON after that byte; the state stream (FRAME), PING, PONG and WATCH are binary, little endian,
-// with LEB128 varints. Both sides index towers, units and tech buildings by their position in src/data and run lanes
-// of the same size, so DATA_SIG (a hash of those tables, the lane size, every map layout (MAP_SIG) and PROTO) must match
-// or the host refuses the join (a page of a build with 8-row lanes cannot play with one that has 9). The map a match is
-// played on travels in START (options.map and layouts { slot: layout id }); frames do not change with it.
+// with LEB128 varints. Both sides index towers, units, shop units and tech buildings by their position in the index
+// tables of the match's map (tablesFor(options.map): defs keyed by namespaced key, src/defs.js) and run lanes of the same
+// size, so DATA_SIG (a hash of every map's tables, the lane size, every map layout (MAP_SIG) and PROTO) must match or the
+// host refuses the join (a page of a build with 8-row lanes cannot play with one that has 9). The map a match is played
+// on travels in START (options.map and layouts { slot: layout id }): the host and every replica pick its tables from it.
+// Every index into a table is a uv.
 //
 // A FRAME (host -> one client) is a delta against what that client already has:
-//   u8 FRAME, u8 flags (FULL, BOARD, SHOP, MEVENTS, PHASE, TECH, ARCADE), uv seq, u32 tick
+//   u8 FRAME, u8 flags (FULL, BOARD, SHOP, MEVENTS, PHASE, TECH, ARCADE, GEM), uv seq, u32 tick
 //   [PHASE]   u8 phase (index in PHASES: the build phase, playing, won, over), u8 winner (0 = none), u8 '-onextra' on,
 //             u8 its slot (0 = none)
 //   [BOARD]   u8 n, n x player:  u8 slot, u8 bits (alive, left, kicked), num gold, num income, num lives, num lumber,
 //                                num wisps, num kills, u8 eliminatedBy (0 = none), and the lane's stats: num creeps
 //                                killed, num leaks, num towers built, num towers destroyed
 //   [TECH]    u8 n, n x player:  u8 slot, u8 bits (eliminated, label), [num eliminatedAt], [str label],
-//                                u8 k, k x u8 tech building (index in TECH_IDS), u8 k, k x num training doneAt
-//   [SHOP]    u8 n, n x stock:   u8 unit (index in SOLD), u8 count, u8 bits (open, has next), [u32 next tick]
+//                                u8 k, k x uv tech building (index in tech), u8 k, k x num training doneAt
+//   [SHOP]    u8 n, n x stock:   uv unit (index in sold), u8 count, u8 bits (open, has next), [u32 next tick]
 //   [ARCADE]  the player's own Arcade lumber stock: u8 count, u8 bits (open, has next), [u32 next tick]
+//   [GEM]     Gem TD's own rules (START options.rules 'gemtd', in place of BOARD, TECH, SHOP and ARCADE): every player's
+//             round, level and Mine, written by src/net/gem.js (writeGemBlock; the bytes are described there)
 //   u8 lanes, per lane: u8 slot, u8 bits (TOWERS, CREEPS, TSTATS, EVENTS)
 //     [TOWERS] uv base version, uv version, uv n, n x tower, uv removed, removed x uv (id * 2 + destroyed)
-//              tower: uv id, u8 def, u8 c, u8 r, u8 bits (selling, building), [u8 building, u8 buildTotal] x 1/250 s,
+//              tower: uv id, uv def (index in towers), u8 c, u8 r, u8 bits (selling, building), [u8 building, u8 buildTotal] x 1/250 s,
 //                     [u8 sell delay x 1/250 s], num spent, uv hp (rounded up), uv maxHp, uv kills
+//                     (Gem TD's rules: src/net/gem.js writeGemTower, with the tower's round state)
 //     [CREEPS] u8 ticks between this lane's updates, uv n, the lane's whole creep list sorted by id: uv id delta,
 //              u8 mask (NEW, ABS, DELTA, HP, FLAGS, TARGET)
-//              NEW: u8 unit, u8 owner, num maxHp, u16 x, u16 y, u16 hp, uv flags   ABS: u16 x, u16 y
+//              NEW: uv unit (index in units), u8 owner, num maxHp, u16 x, u16 y, u16 hp, uv flags   ABS: u16 x, u16 y
 //              DELTA: sv dx, sv dy   HP: u16   FLAGS: uv (CF bits, the leg above CF_LEG_SHIFT)   TARGET: uv what it attacks (0 none, creep id * 2, tower
 //              id * 2 + 1)   (x, y in 1/64 tile; hp as a fraction of maxHp x 65535)
 //              A creep the client had that is missing from the list is gone.
 //     [TSTATS] uv n, n x (uv id, uv hp, uv kills): towers whose hit points or kills changed (same cadence as creeps)
-//     [EVENTS] uv n, n x (u8 ticks before the frame tick, u8 code, fields): the watched lane's combat events
+//              (Gem TD's rules: uv id, uv kills, uv mana, rounded)
+//     [EVENTS] uv n, n x (u8 ticks before the frame tick, u8 code, fields): the watched lane's combat events (Gem TD's
+//              rules: the player's own field's too, whichever is watched)
 //   [MEVENTS] str JSON: match events since the last frame, each with its tick
 // Seq numbers let a client spot a lost frame and ask for a FULL one (C.RESYNC).
 // Joining: HELLO { v, data, name, nonce, token | rejoin } -> WELCOME { you, token, phase, proof } or ERROR { fatal,
 // message, proof }; a player with a rejoin token first sends { rejoin: true } without it and gets PROOF { proof }, then
 // sends the token. Every proof is the host's signature for that nonce (src/net/auth.js).
-import { TOWERS } from '../data/towers.js?v=ea7a424f656d';
-import { LTW_UNITS, LTW_SHOPS, LTW_TECH_ORDER, LTW_RULES } from '../data/ltw.js?v=ea7a424f656d';
-import { MAP_SIG } from '../maps.js?v=ea7a424f656d';
+import { TOWERS } from '../data/towers.js?v=435e1b9c1d03';
+import { LTW_UNITS, LTW_SHOPS, LTW_TECH_ORDER, LTW_RULES } from '../data/ltw.js?v=435e1b9c1d03';
+import { MAP_SIG, MAP_IDS, isMapId } from '../maps.js?v=435e1b9c1d03';
+import { defKey } from '../defs.js?v=435e1b9c1d03';
+import { GEMTD_TOWER_DEFS, GEMTD_CREEP_DEFS, GEMTD_BOSS_DEFS, GEMTD_ROCK_DEF, GEMTD_RANDOM_GEM_DEF, GEMTD_MINER_DEF } from '../data/gemtd_defs.js?v=435e1b9c1d03';
+import { GEMTD_RULES, GEMTD_ABILITIES } from '../data/gemtd.js?v=435e1b9c1d03';
 
-export const PROTO = 5;
+export const PROTO = 8;
 export const C = { HELLO: 1, LOBBY: 2, CMD: 3, WATCH: 4, PING: 5, RESYNC: 6, LEAVE: 7 };                  // client -> host
 export const H = { WELCOME: 16, LOBBY: 17, CHAT: 18, START: 19, FRAME: 20, RESULT: 21, PONG: 22, END: 23, ERROR: 24, PROOF: 25 };
-export const F = { FULL: 1, BOARD: 2, SHOP: 4, MEVENTS: 8, PHASE: 16, TECH: 32, ARCADE: 64 };             // frame flags
+export const F = { FULL: 1, BOARD: 2, SHOP: 4, MEVENTS: 8, PHASE: 16, TECH: 32, ARCADE: 64, GEM: 128 };   // frame flags
 export const LB = { TOWERS: 1, CREEPS: 2, EVENTS: 4, TSTATS: 8 };                                        // lane block
 export const CM = { NEW: 1, ABS: 2, DELTA: 4, HP: 8, FLAGS: 16, TARGET: 32 };                            // creep mask
 // Creep flags: what the renderer needs from slow, stun, poison, aura and true sight, reincarnation, and which creep
@@ -58,6 +68,7 @@ export const CF_LEG_SHIFT = 12;
 //   2 creep + ref)   damaged: uv tower, ref creep, fix amount, fix hp   hurt: ref creep, ref by, u8 owner, fix amount,
 //   fix hp   destroyed: uv tower, ref by, u8 reason   blast: u16 x, u16 y, u8 owner, num radius, ref creep
 //   reincarnate: ref, num at   evade: ref creep, ref by   other: str JSON (an event this version doesn't know)
+//   (a creep ref the client never had carries uv unit, u8 owner, u16 x, u16 y)
 export const EV = { shot: 1, impact: 2, death: 3, leak: 4, build: 5, upgrade: 6, sell: 7, selling: 8, bash: 9, spawn: 10,
   removeTower: 11, removeCreep: 12, attack: 13, damaged: 14, hurt: 15, destroyed: 16, blast: 17, reincarnate: 18,
   reborn: 19, evade: 20, other: 255 };
@@ -68,18 +79,53 @@ export const HPQ = 65535;
 export const BT = 250;                                 // build and sell timers: 1/250 s
 export const FIX = 16;                                 // damage amounts and hit points in events: 1/16
 
-// Index tables shared by both ends.
-export const TOWER_IDS = Object.keys(TOWERS);
-export const TOWER_INDEX = Object.fromEntries(TOWER_IDS.map((id, i) => [id, i]));
-export const UNIT_IDS = Object.keys(LTW_UNITS);
-export const UNIT_INDEX = Object.fromEntries(UNIT_IDS.map((id, i) => [id, i]));
-export const SOLD = LTW_SHOPS.flatMap(s => s.units);
-export const SOLD_INDEX = Object.fromEntries(SOLD.map((id, i) => [id, i]));
-export const TECH_IDS = LTW_TECH_ORDER.slice();
-export const TECH_INDEX = Object.fromEntries(TECH_IDS.map((id, i) => [id, i]));
+// Index tables shared by both ends, one set per map: { towers: [def], towerIndex: { key: i }, units: [def],
+// unitIndex, sold: [unit key], soldIndex, tech: [tech key], techIndex }. Defs are indexed by namespaced key (defKey).
+function indexOf(keys) { return Object.freeze(Object.fromEntries(keys.map((k, i) => [k, i]))); }
+function makeTables({ towers, units, sold, tech }) {
+  const T = { towers: Object.values(towers), units: Object.values(units), sold: sold.slice(), tech: tech.slice() };
+  T.towerIndex = indexOf(T.towers.map(defKey)); T.unitIndex = indexOf(T.units.map(defKey));
+  T.soldIndex = indexOf(T.sold); T.techIndex = indexOf(T.tech);
+  for (const k of ['towers', 'units', 'sold', 'tech']) Object.freeze(T[k]);
+  return Object.freeze(T);
+}
+export const LTW_NET_TABLES = makeTables({ towers: TOWERS, units: LTW_UNITS, sold: LTW_SHOPS.flatMap(s => s.units), tech: LTW_TECH_ORDER });
+// Gem TD's own rules (GemMatch, docs/PLAN-maps.md Phase 6): every tower the round can make (the gems, specials and
+// slates, the Mazing Rock, the Random Gem) and every creep (the 50 levels and the bosses), by namespaced key (gem:*).
+export const GEM_NET_TABLES = makeTables({
+  towers: { ...GEMTD_TOWER_DEFS, [GEMTD_ROCK_DEF.key]: GEMTD_ROCK_DEF, [GEMTD_RANDOM_GEM_DEF.key]: GEMTD_RANDOM_GEM_DEF },
+  units: { ...GEMTD_CREEP_DEFS, ...GEMTD_BOSS_DEFS }, sold: [], tech: [] });
+// Line Tower Wars' rules play on every map (src/modes.js) with its tables; a map's own rules (START's options.rules) bring
+// their own tables here (keyed by namespaced key, so they never collide with these).
+const MAP_TABLES = Object.freeze({ ltw: LTW_NET_TABLES, gemtd: LTW_NET_TABLES, ttw: LTW_NET_TABLES });
+const RULE_TABLES = Object.freeze({ gemtd: Object.freeze({ gemtd: GEM_NET_TABLES }) });
+// The tables a match on `map` (START's options.map; undefined: the lane map) under `rules` (START's options.rules;
+// undefined: Line Tower Wars') is streamed with; null for a map or rule set this build can't stream.
+export function tablesFor(map = 'ltw', rules = 'ltw') {
+  if (!isMapId(map)) return null;
+  if (rules === undefined || rules === null || rules === 'ltw') return Object.hasOwn(MAP_TABLES, map) ? MAP_TABLES[map] : null;
+  const R = Object.hasOwn(RULE_TABLES, rules) ? RULE_TABLES[rules] : null;
+  return R && Object.hasOwn(R, map) ? R[map] : null;
+}
+// The lane map's tables under their old names.
+export const TOWER_IDS = LTW_NET_TABLES.towers.map(defKey);
+export const TOWER_INDEX = LTW_NET_TABLES.towerIndex;
+export const UNIT_IDS = LTW_NET_TABLES.units.map(defKey);
+export const UNIT_INDEX = LTW_NET_TABLES.unitIndex;
+export const SOLD = LTW_NET_TABLES.sold;
+export const SOLD_INDEX = LTW_NET_TABLES.soldIndex;
+export const TECH_IDS = LTW_NET_TABLES.tech;
+export const TECH_INDEX = LTW_NET_TABLES.techIndex;
 function fnv(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
-export const DATA_SIG = fnv([PROTO, TOWER_IDS.join(','), UNIT_IDS.join(','), SOLD.join(','), TECH_IDS.join(','),
-  LTW_RULES.laneLength + 'x' + LTW_RULES.laneWidth, MAP_SIG].join('|'));
+const tablesSig = (T) => [T.towers.map(defKey).join(','), T.units.map(defKey).join(','), T.sold.join(','), T.tech.join(',')].join('|');
+// Gem TD's numbers (its rules, abilities and every tower, creep and boss def): two builds whose generated data differ
+// only in a number would otherwise pass HELLO, and the replica's whyNot answers, gemActions and costs (its own engine
+// code on the mirrored state) would disagree with what the host accepts.
+export const GEM_SIG = fnv(JSON.stringify([GEMTD_RULES, GEMTD_ABILITIES, GEMTD_TOWER_DEFS, GEMTD_CREEP_DEFS, GEMTD_BOSS_DEFS,
+  GEMTD_ROCK_DEF, GEMTD_RANDOM_GEM_DEF, GEMTD_MINER_DEF]));
+export const DATA_SIG = fnv([PROTO, ...MAP_IDS.map(m => m + ':' + tablesSig(tablesFor(m))),
+  ...Object.entries(RULE_TABLES).flatMap(([rules, maps]) => Object.keys(maps).map(m => rules + '/' + m + ':' + tablesSig(tablesFor(m, rules)))),
+  LTW_RULES.laneLength + 'x' + LTW_RULES.laneWidth, MAP_SIG, GEM_SIG].join('|'));
 
 const enc = new TextEncoder(), dec = new TextDecoder('utf-8', { fatal: false });
 

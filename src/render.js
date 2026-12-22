@@ -4,10 +4,11 @@
 // src/assets.js towerStrip) on every shot and six of them an idle loop, and the effect sheets (src/sheets.js, src/fx.js,
 // docs/FX-v2.md) lay frost, poison, fire and stun over creeps and aura rings under towers and creeps. Nothing is
 // mirrored: the light and the cast shadows are baked per facing.
-import { COLS, ROWS, SIN, COS, TOP, SCREEN_W, SCREEN_H, buildable, TILE } from './level.js?v=ea7a424f656d';
-import { art, tintedFrame, towerStrip } from './assets.js?v=ea7a424f656d';
-import { pixelRatio, canvasScale, LIGHT } from './device.js?v=ea7a424f656d';
-import { setEffects, sheet, drawFrame, loopFrame } from './sheets.js?v=ea7a424f656d';
+import { COLS, ROWS, SIN, COS, TOP, SCREEN_W, SCREEN_H, buildable, TILE } from './level.js?v=435e1b9c1d03';
+import { art, tintedFrame, towerStrip } from './assets.js?v=435e1b9c1d03';
+import { pixelRatio, canvasScale, LIGHT } from './device.js?v=435e1b9c1d03';
+import { setEffects, sheet, drawFrame, loopFrame } from './sheets.js?v=435e1b9c1d03';
+import { artKey } from './defs.js?v=435e1b9c1d03';
 
 export const P = 48;                 // logical px per tile
 export const K = P / 96;             // sprites are rendered at 96 px per tile
@@ -31,6 +32,9 @@ const OVERLAYS = ['ov_frost', 'ov_poison', 'ov_burn', 'ov_stun'];
 const OV_IN = 0.15, OV_OUT = 0.2;
 const GHOSTS = new Set(['shade', 'wraith', 'banshee', 'o002']), MACHINES = new Set(['h01B', 'h01I']);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+// A creep def's own vertex colour (Gem TD's creeps carry the map's uclr / uclg / uclb as `tint`), or null for white
+// or none (every Line Tower Wars and Classic creep), so those frames are drawn as they always were.
+const toneOf = (d) => { const t = d.tint; return t && (t[0] < 255 || t[1] < 255 || t[2] < 255) ? t : null; };
 const mod8 = (n) => ((n % 8) + 8) % 8;
 
 // A creep sprite's drawing data (one per unit def): its anims, the box of its walk frames (today's fw, ay: health bars,
@@ -184,12 +188,13 @@ export class Renderer {
       ctx.restore();
     } else ctx.drawImage(im, x0, y0, m.w * q, m.h * q, X - m.ax * k, Y - m.ay * k, m.w * k, m.h * k);
   }
-  // One frame r (a rect of anim a: [sx, sy, w, h, ax, ay]) with its anchor at X, Y; tint: 'slow' or 'hit'.
-  blit(ctx, a, r, X, Y, k, flip = false, tint = null) {
+  // One frame r (a rect of anim a: [sx, sy, w, h, ax, ay]) with its anchor at X, Y; tint: 'slow' or 'hit'; tone: the
+  // creep's own colour [r, g, b] (toneOf), or null.
+  blit(ctx, a, r, X, Y, k, flip = false, tint = null, tone = null) {
     if (!r || a.pg.missing) return;
     const S = art.at(a.pg, r[0], r[1]), q = S.q;
     let im = S.img, x0 = S.x, y0 = S.y;
-    if (tint) { im = tintedFrame(a.pg, r, tint); x0 = 0; y0 = 0; }
+    if (tint || tone) { im = tintedFrame(a.pg, r, tint, tone); x0 = 0; y0 = 0; }
     if (flip) {
       ctx.save(); ctx.translate(X, Y); ctx.scale(-1, 1);
       ctx.drawImage(im, x0, y0, r[2] * q, r[3] * q, -r[4] * k, -r[5] * k, r[2] * k, r[3] * k);
@@ -240,7 +245,7 @@ export class Renderer {
   look(def) {
     let l = this.looks.get(def);
     if (!l) {
-      const C = this.man.creeps, own = C[def.id], key = own ? def.id : C[def.look] ? def.look : Object.keys(C)[0];
+      const C = this.man.creeps, art = artKey(def), own = C[art], key = own ? art : C[def.look] ? def.look : Object.keys(C)[0];
       const scale = own ? 1 : def.scale || 1;
       l = makeLook(key, C[key], CK * scale, scale);
       this.looks.set(def, l);
@@ -281,17 +286,17 @@ export class Renderer {
     ctx.drawImage(S.img, S.x, S.y, r[2] * S.q, r[3] * S.q, cx - r[4] * s, gy - r[5] * s, r[2] * s, r[3] * s);
   }
   towerBox(t) {
-    const m = this.man.towers[t.def.id], X = sx(t.x), Y = sy(t.y);
+    const m = this.man.towers[artKey(t.def)], X = sx(t.x), Y = sy(t.y);
     return [X - m.ax * TK, Y - m.ay * TK, m.w * TK, m.h * TK];
   }
   fxPoint(t, f) {
-    const m = this.man.towers[t.def.id];
+    const m = this.man.towers[artKey(t.def)];
     return { X: sx(t.x) + (f.px - m.ax) * TK, Y: sy(t.y) + (f.py - m.ay) * TK };
   }
   // Where a tower's shots start: the muzzle point of its attack's release frame (on the barrel, bow or orb as it fires),
   // else its muzzle effect point.
   muzzle(t) {
-    const m = this.man.towers[t.def.id], at = m.anims && m.anims.attack;
+    const m = this.man.towers[artKey(t.def)], at = m.anims && m.anims.attack;
     const pt = at && at.muzzle && at.muzzle[(at.events && at.events.release) ?? 1];
     if (pt) return { X: sx(t.x) + (pt[0] - m.ax) * TK, Y: sy(t.y) + (pt[1] - m.ay) * TK };
     const f = m.fx.find(f => f.kind === 'muzzle') || m.fx.find(f => f.kind !== 'bubble' && f.kind !== 'spores');
@@ -396,7 +401,7 @@ export class Renderer {
 
   drawGhost(ctx, game, view) {
     const def = view.placing, h = view.hover;
-    const m = this.man.towers[def.id];
+    const m = this.man.towers[artKey(def)];
     const X = sx(h.c + 0.5), Y = sy(h.r + 0.5);
     const ok = game.canBuild(def.id, h.c, h.r);
     this.ring(ctx, X, Y, def.range / TILE * P, ok ? 'rgba(160,255,140,0.8)' : 'rgba(255,120,100,0.8)', 1.5, [6, 5], ok ? 'rgba(120,255,100,0.06)' : 'rgba(255,80,60,0.06)');
@@ -423,7 +428,7 @@ export class Renderer {
     return null;
   }
   drawTower(ctx, tw, game, t) {
-    const m = this.man.towers[tw.def.id], X = sx(tw.x), Y = sy(tw.y);
+    const m = this.man.towers[artKey(tw.def)], X = sx(tw.x), Y = sy(tw.y);
     if (tw.building > 0) {
       const k = 1 - tw.building / (tw.buildTotal || 1);
       const top = Y - m.ay * TK, hgt = m.h * TK;
@@ -522,18 +527,18 @@ export class Renderer {
     let slowed = (c.slowUntil > field.time && c.slowPct > 0) || c.auraSlow > 0;
     if (!slowed) for (const p of c.poisons) if (p.slow) { slowed = true; break; }
     const hit = fx.hitFlash.get(c.id);
-    const tint = hit !== undefined && fx.t - hit < 0.06 ? 'hit' : slowed ? 'slow' : null;
+    const tint = hit !== undefined && fx.t - hit < 0.06 ? 'hit' : slowed ? 'slow' : null, tone = toneOf(c.def);
     if (hidden) ctx.globalAlpha = 0.28;
     if (L.v1) {   // old format: E and S rows, W mirrored
       const { row, flip } = this.creepDir(c), col = Math.floor(c.walk * 1.7) % a0.frames;
-      this.blit(ctx, a0, a0.rects[row * a0.frames + col], X, Y, L.k, flip, tint);
+      this.blit(ctx, a0, a0.rects[row * a0.frames + col], X, Y, L.k, flip, tint, tone);
     } else {
       const f8 = this.face(c, t), sw = L.attack ? this.swingFrame(c, L, field.time) : -1;
       this.easeTop(c, L, f8, t);
       let a = a0, i;
       if (sw >= 0) { a = L.attack; i = Math.max(0, L.atkDirs[f8]) * a.frames + sw; }
       else i = Math.max(0, L.dirs[f8]) * a.frames + (c.attacking && L.attack ? 0 : Math.floor(c.walk * (a.rate || 1.7)) % a.frames);
-      this.blit(ctx, a, a.rects[i], X, Y, L.k, false, tint);
+      this.blit(ctx, a, a.rects[i], X, Y, L.k, false, tint, tone);
     }
     if (hidden) ctx.globalAlpha = 1;
     this.overlays(ctx, c, L, X, Y, field, t, hidden);

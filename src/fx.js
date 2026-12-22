@@ -6,10 +6,11 @@
 // Layers: drawGround (decals, splash rings and one-shots on the ground such as the poison cloud's murk, under
 // everything), drawAir (castle flash, the alpha sheets, one 'lighter' batch of the additive sheets, then the
 // particles), drawTexts. Corpses are depth-sorted with the units by the renderer.
-import { P, K, sx, sy, hexA } from './render.js?v=ea7a424f656d';
-import { SIN, TILE } from './level.js?v=ea7a424f656d';
-import { LIGHT, FX_DENSITY } from './device.js?v=ea7a424f656d';
-import { sheet, drawFrame, tintedSheetFrame, groundAnims } from './sheets.js?v=ea7a424f656d';
+import { P, K, sx, sy, hexA } from './render.js?v=435e1b9c1d03';
+import { SIN, TILE } from './level.js?v=435e1b9c1d03';
+import { LIGHT, FX_DENSITY } from './device.js?v=435e1b9c1d03';
+import { sheet, drawFrame, tintedSheetFrame, groundAnims } from './sheets.js?v=435e1b9c1d03';
+import { artKey } from './defs.js?v=435e1b9c1d03';
 
 const COL = {
   arrow: '#e8d8b0', spear: '#d8c8a0', bullet: '#ffe9a0', blood: '#c01818', quake: '#b08a5a', wisp: '#bfe8ff', frost: '#8fe0ff',
@@ -44,9 +45,10 @@ const live = (o) => o.life > 0;
 const inView = (v, x, y, w, h) => !v || (x < v[2] && x + w > v[0] && y < v[3] && y + h > v[1]);
 
 export class FX {
-  // opts.lane: a Line Tower Wars lane (leaks show at the exit, there is no castle). opts.maxParts caps the particles.
+  // opts.lane: a Line Tower Wars lane (leaks show at the exit, there is no castle). opts.gem: a Gem TD field (no lives:
+  // a leak flashes at the exit; the map's floating texts). opts.maxParts caps the particles.
   constructor(opts = {}) {
-    this.lane = !!opts.lane; this.maxParts = opts.maxParts || MAX_PARTS; this.density = FX_DENSITY;
+    this.lane = !!opts.lane; this.gem = !!opts.gem; this.maxParts = opts.maxParts || MAX_PARTS; this.density = FX_DENSITY;
     this.parts = []; this.decals = []; this.texts = []; this.beams = []; this.corpses = []; this.sheets = []; this.under = [];
     this.track = new Map(); this.hitFlash = new Map(); this.emitters = new Map(); this.seen = new Set(); this.odd = new Map();
     this.castleFlash = 0; this.t = 0;
@@ -128,6 +130,12 @@ export class FX {
       }
       case 'death': this.death(e, r); break;
       case 'leak': {
+        if (this.gem) {   // Gem TD has no lives: a red flash where the creep got out
+          const X = sx(e.creep.x), Y = sy(e.creep.y);
+          this.burst(X, Y - 10, '#ff5a48', 12, 90, 0.6, 2.6);
+          this.fx('ring_quake', X, Y, 0.55, { alpha: 0.9, pri: 1, tint: '#ff5a48' });
+          break;
+        }
         if (this.lane) { const c = e.creep; this.text(sx(Math.min(c.x, 43.5)), sy(c.y) - 40, '-1 life', '#ff5a48', 16, 1.4); break; }
         this.castleFlash = 1;
         this.text(sx(6.6), sy(14.5) - 46, '-1 life', '#ff5a48', 16, 1.4);
@@ -143,6 +151,9 @@ export class FX {
         }
         break;
       }
+      // Gem TD's Lucky China Jade: the map's floating texts over the tower ("+N Gold!" yellow, "Stun Hit!" cyan; 2 s)
+      case 'gold': if (this.gem && e.tower) this.text(sx(e.tower.x), sy(e.tower.y) - 40, `+${e.gold} Gold!`, '#ffff00', 14, 2); break;
+      case 'stunHit': if (this.gem && e.tower) this.text(sx(e.tower.x), sy(e.tower.y) - 40, 'Stun Hit!', '#00ffff', 14, 2); break;
       case 'sell': {
         const X = sx(e.tower.x), Y = sy(e.tower.y);
         this.goldText(X, Y - 30, e.gold); this.smoke(X, Y, 8, 8, '#8a7a62');
@@ -383,7 +394,7 @@ export class FX {
     // ambient tower and portal particles
     for (const tw of game.towers) {
       if (tw.building > 0) continue;
-      const m = r.man.towers[tw.def.id];
+      const m = r.man.towers[artKey(tw.def)];
       let an;   // the frame it shows (only asked for when a particle comes): points on a swinging part move with it
       for (const f of m.fx) {
         const rate = { wisp: 6, flame: 9, bubble: 3, spores: 2.5, sparkle: 2, orb: 1.2 }[f.kind];

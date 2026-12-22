@@ -3,11 +3,11 @@
 // in index.html (#overlay: crest, h1, .ov-sub, #ov-body and #ov-foot with the main #ov-btn). The body scrolls when the
 // window is too short for it; the dialog's own buttons stay in view under it. On the menu screens the arrow keys move
 // between the cards and the mode buttons, Enter presses the one in focus and Esc goes back.
-import { PLAYER_HEX, PLAYER_TEXT, DIFFICULTIES, DIFF_NAME } from './common.js?v=ea7a424f656d';
-import { LTW_COLORS, LTW_RULES } from '../data/ltw.js?v=ea7a424f656d';
-import { LIGHT, capped, setCapped } from '../device.js?v=ea7a424f656d';
-import { appHint, bindAppHint } from './app.js?v=ea7a424f656d';
-import { MAPS, MAP, playable, previewUrl, areaWord } from './maps.js?v=ea7a424f656d';
+import { PLAYER_HEX, PLAYER_TEXT, DIFFICULTIES, DIFF_NAME } from './common.js?v=435e1b9c1d03';
+import { LTW_COLORS, LTW_RULES } from '../data/ltw.js?v=435e1b9c1d03';
+import { LIGHT, capped, setCapped } from '../device.js?v=435e1b9c1d03';
+import { appHint, bindAppHint } from './app.js?v=435e1b9c1d03';
+import { MAPS, MAP, playable, previewUrl, areaWord } from './maps.js?v=435e1b9c1d03';
 
 const $ = (id) => document.getElementById(id);
 const box = () => document.querySelector('.ov-box');
@@ -149,13 +149,13 @@ export function mapScreen(m, { run, back }) {
 // The bots are kept per map (the lane map under the old key, so a returning player's setup stays), cut to the map's seats.
 const setupKey = (map) => (!map || map === 'ltw' ? SETUP_KEY : `${SETUP_KEY}.${map}`);
 export const maxBots = (m) => Math.max(1, Math.min(MAX_BOTS, ((m && m.maxPlayers) || MAX_BOTS + 1) - 1));
-export function loadSetup(m = null) {
+export function loadSetup(m = null, fallback = ['normal']) {
   const max = maxBots(m), map = m ? m.id : 'ltw';
   try {
     const s = JSON.parse(localStorage.getItem(setupKey(map)) || 'null');
     if (s && Array.isArray(s.bots) && s.bots.length >= 1 && s.bots.length <= MAX_BOTS) return { map, bots: s.bots.slice(0, max).map(d => (DIFFICULTIES.includes(d) ? d : 'normal')) };
   } catch { /* storage blocked: use the default */ }
-  return { map, bots: ['normal'] };
+  return { map, bots: fallback.slice(0, max) };
 }
 function saveSetup(setup) { try { localStorage.setItem(setupKey(setup.map), JSON.stringify({ bots: setup.bots })); } catch { /* not kept */ } }
 
@@ -165,9 +165,13 @@ export function slotsFor(setup) {
     ...setup.bots.map((d, i) => ({ slot: i + 2, name: LTW_COLORS[i + 2], kind: 'bot', difficulty: d }))];
 }
 
-// m: the map (src/client/maps.js; Line Tower Wars' lane map by default). start gets { map, bots }.
-export function setupScreen({ start, back, map: m = null }) {
-  const setup = loadSetup(m), MAX = maxBots(m);
+const ltwNote = (setup) => `Everyone starts with ${LTW_RULES.startGold} gold, ${LTW_RULES.startIncome} income and ${LTW_RULES.startLives} lives, and income is paid every
+          ${LTW_RULES.incomeInterval} seconds. Sending creeps to the next player raises your income (a few of the strongest lower it). A creep
+          that gets through steals a life for its sender, then walks on into the next ${areaWord(setup.map)}. The last player standing wins.`;
+// m: the map (src/client/maps.js; Line Tower Wars' lane map by default). start gets { map, bots }. note: the line under
+// the seats (html; Line Tower Wars' rules by default), bots: the computers of a first visit.
+export function setupScreen({ start, back, map: m = null, note = null, bots = ['normal'] }) {
+  const setup = loadSetup(m, bots), MAX = maxBots(m);
   let shown = false;
   const render = () => {
     const top = shown ? $('ov-body').scrollTop : 0;   // a change keeps the list where it was (it scrolls on a phone)
@@ -187,9 +191,7 @@ export function setupScreen({ start, back, map: m = null }) {
             <span class="diffs all"><em>All</em>${DIFFICULTIES.map(k => `<button data-d="${k}">${DIFF_NAME[k]}</button>`).join('')}</span>
           </div>
         </div>
-        <p class="setup-note">Everyone starts with ${LTW_RULES.startGold} gold, ${LTW_RULES.startIncome} income and ${LTW_RULES.startLives} lives, and income is paid every
-          ${LTW_RULES.incomeInterval} seconds. Sending creeps to the next player raises your income (a few of the strongest lower it). A creep
-          that gets through steals a life for its sender, then walks on into the next ${areaWord(setup.map)}. The last player standing wins.</p>
+        <p class="setup-note">${note ?? ltwNote(setup)}</p>
         <div class="ov-actions"><button class="wc-btn small" id="su-back">Back</button></div>`,
       primary: { label: 'Start', run: () => { saveSetup(setup); start({ map: setup.map, bots: setup.bots.slice() }); } }, back,
     });

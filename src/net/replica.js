@@ -13,14 +13,17 @@
 // player may do). world.tech(slot) and world.arcade(slot) run the engine's own Match code on the mirrored state, so their
 // reasons read exactly as the host's. The build phase: the phase comes in the frames and its length in START's options;
 // world.prepLeft and the shop and Arcade countdowns run on the host's clock, playTime and incomeTimer on world.time.
-import { Lane } from '../lane.js?v=ea7a424f656d';
-import { isMapId, layoutFor, layoutById } from '../maps.js?v=ea7a424f656d';
-import { TOWERS } from '../data/towers.js?v=ea7a424f656d';
-import { LTW_UNITS, LTW_SHOPS, LTW_RULES, LTW_ARCADE } from '../data/ltw.js?v=ea7a424f656d';
-import { TILE } from '../field.js?v=ea7a424f656d';
-import { Match, TPS, PREP_TIME, PREP_MAX } from '../match.js?v=ea7a424f656d';
-import * as P from './protocol.js?v=ea7a424f656d';
-import { NET_TICKS, OTHER_TICKS } from './config.js?v=ea7a424f656d';
+// Gem TD's own rules (START options.rules 'gemtd'): the world is a GemWorld (src/net/gem.js), whose fields are real
+// GemFields mirroring the host's towers and round, so gemActions and every whyNot* answer is the engine's own; the
+// player's own field's events are released whichever field is watched.
+import { Lane } from '../lane.js?v=435e1b9c1d03';
+import { isMapId, layoutFor, layoutById } from '../maps.js?v=435e1b9c1d03';
+import { LTW_UNITS, LTW_SHOPS, LTW_RULES, LTW_ARCADE } from '../data/ltw.js?v=435e1b9c1d03';
+import { TILE } from '../field.js?v=435e1b9c1d03';
+import { Match, TPS, PREP_TIME, PREP_MAX } from '../match.js?v=435e1b9c1d03';
+import * as P from './protocol.js?v=435e1b9c1d03';
+import { NET_TICKS, OTHER_TICKS } from './config.js?v=435e1b9c1d03';
+import { GemWorld, readGemBlock, readGemTower, applyGemTower, resolveGemRefs, mirrorGemField } from './gem.js?v=435e1b9c1d03';
 
 const { F, LB, CM, CF, EV } = P;
 const FAR = 1e9;                          // "until further notice" for slowUntil and stunUntil
@@ -47,7 +50,11 @@ export class Replica {
     this.seq = 0; this.synced = false; this.lastTick = 0;
     this.clock = { samples: [], offset: null, jitter: 0.01, spike: 0 };
     this.missileId = 0;
-    this.world = new World(start);
+    const rules = start.options && typeof start.options === 'object' ? start.options.rules : undefined;
+    this.gem = rules === 'gemtd';
+    this.world = this.gem ? new GemWorld(start) : new World(start);
+    this.net = P.tablesFor(this.world.map, rules);   // the index tables the host streams this map with
+    if (!this.net) throw new Error('This game is played on a map this page does not have.');
     for (const s of this.world.ring) { const l = this.world.lanes[s]; l.interval = l.period = (s === this.me ? NET_TICKS : OTHER_TICKS) / TPS; }
     this.watching = this.world.lanes[this.me] ? this.me : this.world.ring[0];
     this.stats = { frames: 0, bytes: 0, resyncs: 0 };
@@ -55,9 +62,12 @@ export class Replica {
   watch(slot) {
     if (!this.world.lanes[slot] || slot === this.watching) return;
     const old = this.world.lanes[this.watching];
-    if (old) { old.missiles.length = 0; old.pending.length = 0; }
+    if (old && !this.ownEvents(this.watching)) { old.missiles.length = 0; old.pending.length = 0; }
     this.watching = slot;
   }
+
+  // Whether a lane's events are released even when it is not watched (Gem TD: the player's own field).
+  ownEvents(slot) { return this.gem && slot === this.me; }
 
   // ---------------------------------------------------------------------------------------------------- frames
   // Applies one FRAME (r positioned after the type byte). Returns false if the client must ask for a full frame.
@@ -90,7 +100,7 @@ export class Replica {
         p.eliminatedAt = bits & 1 ? r.num() : null;
         if (bits & 2) p.label = r.str(64); else delete p.label;
         const tech = [];
-        for (let k = r.u8(); k > 0; k--) { const id = P.TECH_IDS[r.u8()]; if (id) tech.push(id); }
+        for (let k = r.u8(); k > 0; k--) { const id = this.net.tech[r.uv()]; if (id) tech.push(id); }
         const training = [];
         for (let k = r.u8(); k > 0; k--) training.push({ doneAt: r.num() });
         p.tech = tech; p.training = training;
@@ -98,12 +108,13 @@ export class Replica {
     }
     if (flags & F.SHOP) {
       for (let n = r.u8(); n > 0; n--) {
-        const i = r.u8(), count = r.u8(), bits = r.u8(), next = bits & 2 ? r.u32() : null;
-        const id = P.SOLD[i];
+        const i = r.uv(), count = r.u8(), bits = r.u8(), next = bits & 2 ? r.u32() : null;
+        const id = this.net.sold[i];
         if (id) w.stock[id] = { count, open: !!(bits & 1), next };
       }
     }
     if (flags & F.ARCADE) { const count = r.u8(), bits = r.u8(), next = bits & 2 ? r.u32() : null; w.lumberStock = { count, open: !!(bits & 1), next }; }
+    if (flags & F.GEM) { if (!this.gem) throw new Resync('unknown block'); readGemBlock(r, w, this.net); }
     const seen = new Set();
     for (let n = r.u8(); n > 0; n--) {
       const slot = r.u8(), bits = r.u8(), lane = w.lanes[slot];
@@ -117,10 +128,14 @@ export class Replica {
       if (bits & LB.EVENTS) this.events(lane, r, tick);
     }
     if (full) for (const s of w.ring) if (!seen.has(s)) { this.clearTowers(w.lanes[s]); this.clearCreeps(w.lanes[s], tick); }
+    if (this.gem) resolveGemRefs(w);
     if (flags & F.MEVENTS) {
       let list = [];
       try { list = JSON.parse(r.str()); } catch { list = []; }
-      if (Array.isArray(list)) for (const e of list) if (e && typeof e === 'object' && typeof e.type === 'string') w.pending.push(e);
+      if (Array.isArray(list)) for (const e of list) if (e && typeof e === 'object' && typeof e.type === 'string') {
+        w.pending.push(e);
+        if (this.gem && e.type === 'ranking' && Array.isArray(e.ranking)) w.ranking = e.ranking;   // the final ranking, at once
+      }
     }
     return true;
   }
@@ -130,7 +145,20 @@ export class Replica {
     const list = base === 0, keep = list ? new Set() : null;
     const hostTime = tick / TPS;
     for (let n = r.uv(); n > 0; n--) {
-      const id = r.uv(), def = TOWERS[P.TOWER_IDS[r.u8()]], c = r.u8(), row = r.u8(), bits = r.u8();
+      if (this.gem) {
+        const g = readGemTower(r, this.net);
+        if (!g.def) throw new Resync('unknown tower');
+        let t = lane.byId.get(g.id);
+        if (!t) {
+          t = { id: g.id, def: g.def, c: g.c, r: g.r, x: g.x, y: g.y, building: 0, buildTotal: 1, sold: false, owner: lane.slot,
+            kills: 0, mana: 0, held: false, upgrade: null, cd: 0, target: null, aim: 0, firedAt: 0 };
+          lane.byId.set(g.id, t);
+        }
+        applyGemTower(t, g, hostTime); t.statTick = tick;
+        if (keep) keep.add(g.id);
+        continue;
+      }
+      const id = r.uv(), def = this.net.towers[r.uv()], c = r.u8(), row = r.u8(), bits = r.u8();
       const building = bits & 2 ? r.u8() / P.BT : 0, total = bits & 2 ? r.u8() / P.BT : 0;
       const sellIn = bits & 1 ? r.u8() / P.BT : null;
       const spent = r.num(), hp = r.uv(), maxHp = r.uv(), kills = r.uv();
@@ -155,13 +183,20 @@ export class Replica {
   dropTower(lane, id, hostTime, destroyed = false) {
     const t = lane.byId.get(id);
     if (!t) return;
-    lane.byId.delete(id); t.sold = true;
+    lane.byId.delete(id); t.sold = true; if (this.gem) t.removed = true;
     if (destroyed) { t.destroyed = true; t.hp = 0; }
     lane.grave.set(id, { t, at: hostTime });
   }
   // Hit points and kills of towers that changed (they arrive with the lane's creep updates). statTick: the host tick of
   // a tower's latest numbers.
   towerStats(lane, r, tick) {
+    if (this.gem) {   // Gem TD: kills and mana
+      for (let n = r.uv(); n > 0; n--) {
+        const id = r.uv(), kills = r.uv(), mana = r.uv(), t = lane.byId.get(id);
+        if (t) { t.kills = kills; t.mana = mana; t.statTick = tick; }
+      }
+      return;
+    }
     for (let n = r.uv(); n > 0; n--) {
       const id = r.uv(), hp = r.uv(), kills = r.uv(), t = lane.byId.get(id);
       if (t) { t.hp = hp; t.kills = kills; t.statTick = tick; }
@@ -175,6 +210,7 @@ export class Replica {
   }
   // Puts the mirrored towers into the lane's grid and rebuilds its flow field (what Lane.build and sell do).
   mirror(lane) {
+    if (this.gem) return mirrorGemField(lane);
     lane.towers = [...lane.byId.values()].sort((a, b) => a.id - b.id);
     lane.occupied.clear(); lane.resetBlocked();
     for (const t of lane.towers) { const i = lane.index(t.c, t.r); lane.occupied.set(i, t); lane.blocked[i] = 1; }
@@ -190,7 +226,7 @@ export class Replica {
       while (oi < old.length && old[oi].id < id) this.creepGone(lane, old[oi++], tick);
       let c = oi < old.length && old[oi].id === id ? old[oi++] : null;
       if (mask & CM.NEW) {
-        const def = LTW_UNITS[P.UNIT_IDS[r.u8()]], owner = r.u8(), maxHp = r.num();
+        const def = this.net.units[r.uv()], owner = r.u8(), maxHp = r.num();
         const qx = r.u16(), qy = r.u16(), hp = r.u16(), fl = r.uv(), ta = mask & CM.TARGET ? r.uv() : 0;
         if (!def) throw new Resync('unknown unit');
         if (!c || c.def !== def) c = lane.creepById.get(id);
@@ -224,7 +260,7 @@ export class Replica {
       if (v === 0) return null;
       const id = Math.floor(v / 2);
       if (v % 2) {   // a creep the client never had: drawn from what the event carries
-        const def = LTW_UNITS[P.UNIT_IDS[r.u8()]], owner = r.u8(), x = r.u16() / P.Q, y = r.u16() / P.Q;
+        const def = this.net.units[r.uv()], owner = r.u8(), x = r.u16() / P.Q, y = r.u16() / P.Q;
         if (!def) return null;
         const c = newCreep(id, def, owner, tick);
         c.x = x; c.y = y; c.dead = true; c.hp = 0;
@@ -295,7 +331,7 @@ export class Replica {
         }
         default: throw new Resync('unknown event');
       }
-      if (e && lane.slot === this.watching) lane.pending.push({ at, e });
+      if (e && (lane.slot === this.watching || this.ownEvents(lane.slot))) lane.pending.push({ at, e });
     }
   }
   endsAt(c, tick) { if (c.goneTick !== null && tick < c.goneTick) c.goneTick = Math.max(tick, c._t[0]); }
@@ -335,7 +371,7 @@ export class Replica {
       lane.rt = rt - lane.rt > 2 * TPS || lane.rt === 0 ? rt : Math.max(lane.rt, rt);
       lane.time = lane.rt / TPS;
       this.place(lane, dt);
-      if (s === this.watching) { this.release(lane); this.cooldowns(lane); }
+      if (s === this.watching) { this.release(lane); this.cooldowns(lane); } else if (this.ownEvents(s)) this.release(lane);
       this.fly(lane, dt);
       for (const t of lane.towers) if (t.building > 0) t.building = Math.max(0, t.doneAt - host);
     }

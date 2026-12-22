@@ -5,16 +5,17 @@
 // docs/SPEC-client.md lists, so it works the same on a live Match and on an online replica.
 // The build phase (docs/SPEC-ltw.md): a timer window counts down to the shrines opening, the Send and Arcade buttons say
 // why they wait, and every clock the console shows is the map's (match time minus the build phase).
-import { UI, ARMOR_NAME, ATK_NAME, kindName, specials, mapNote, placeTip, cardTipRect, keepLine } from '../ui.js?v=ea7a424f656d';
-import { TOWERS, BUILD_ROOTS } from '../data/towers.js?v=ea7a424f656d';
-import { LTW_UNITS, LTW_SHOPS, LTW_TECH, LTW_TECH_ORDER, LTW_TOWER_STATS, LTW_CHAT, LTW_CREEP_FIX, LTW_MESSAGES, LTW_RULES } from '../data/ltw.js?v=ea7a424f656d';
-import { unitSpeed, missingTech, requiresText, techName, LANE_ROWS } from '../lane.js?v=ea7a424f656d';
-import { TPS, prepWhy } from '../match.js?v=ea7a424f656d';
-import { P, sx, sy } from '../render.js?v=ea7a424f656d';
-import { laneDY, PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, clock, short, signed, botNamed } from './common.js?v=ea7a424f656d';
-import { tipButton, heldClick, clickWord, phone } from './touch.js?v=ea7a424f656d';
-import { src } from '../assets.js?v=ea7a424f656d';
-import { pixelRatio } from '../device.js?v=ea7a424f656d';
+import { UI, ARMOR_NAME, ATK_NAME, kindName, specials, mapNote, placeTip, cardTipRect, keepLine } from '../ui.js?v=435e1b9c1d03';
+import { TOWERS, BUILD_ROOTS } from '../data/towers.js?v=435e1b9c1d03';
+import { LTW_UNITS, LTW_SHOPS, LTW_TECH, LTW_TECH_ORDER, LTW_TOWER_STATS, LTW_CHAT, LTW_CREEP_FIX, LTW_MESSAGES, LTW_RULES } from '../data/ltw.js?v=435e1b9c1d03';
+import { unitSpeed, missingTech, requiresText, techName, LANE_ROWS } from '../lane.js?v=435e1b9c1d03';
+import { TPS, prepWhy } from '../match.js?v=435e1b9c1d03';
+import { P, sx, sy } from '../render.js?v=435e1b9c1d03';
+import { laneDY, PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, clock, short, signed, botNamed } from './common.js?v=435e1b9c1d03';
+import { tipButton, heldClick, clickWord, phone } from './touch.js?v=435e1b9c1d03';
+import { src } from '../assets.js?v=435e1b9c1d03';
+import { pixelRatio } from '../device.js?v=435e1b9c1d03';
+import { artKey } from '../defs.js?v=435e1b9c1d03';
 
 const $ = (id) => document.getElementById(id);
 export const GRID_KEYS = ['Q', 'W', 'E', 'R', 'A', 'S', 'D', 'F', 'Z', 'X', 'C', 'V'];
@@ -283,7 +284,7 @@ export class LtwHud extends UI {
       const g = x.createRadialGradient(54, 40, 4, 54, 54, 80);
       g.addColorStop(0, u.flying ? '#3a5a7a' : u.boss ? '#6a2a1a' : '#4a3a24'); g.addColorStop(1, '#050403');
       x.fillStyle = g; x.fillRect(0, 0, 108, 108);
-      const p = this.man.portraits && (this.man.portraits[u.id] || this.man.portraits[u.look]);
+      const p = this.man.portraits && (this.man.portraits[artKey(u)] || this.man.portraits[u.look]);
       if (p && p.img) x.drawImage(p.img, ...src(p, p.fw * 0.08, p.fh * 0.04, p.fw * 0.84, p.fh * 0.84), 0, 0, 108, 108);
       else {
         const b = this.r.lookBox(u), s = Math.min(96 / b.fw, 96 / b.fh) * 1.25;
@@ -556,14 +557,14 @@ export class LtwHud extends UI {
       sel = best;
     }
     if (sel && sel.def.upgrades) {
-      const ic = this.iconRect(sel.def.id);
+      const ic = this.iconRect(artKey(sel.def));
       if (ic) { x.drawImage(ic.img, ...src(ic), 0, 0, S, S); return; }
-      const m = this.man.towers[sel.def.id], s = Math.min((S - 10) / m.w, (S - 10) / m.h);
+      const m = this.man.towers[artKey(sel.def)], s = Math.min((S - 10) / m.w, (S - 10) / m.h);
       if (m.img) x.drawImage(m.img, ...src(m), S / 2 - (m.w * s) / 2, S - 4 - m.h * s, m.w * s, m.h * s);
       return;
     }
     if (sel) {
-      const d = sel.def, p = this.man.portraits && (this.man.portraits[d.id] || this.man.portraits[d.look]);
+      const d = sel.def, p = this.man.portraits && (this.man.portraits[artKey(d)] || this.man.portraits[d.look]);
       if (p && p.img) {
         const t = performance.now() / 1000 * 4.5;
         const f0 = Math.floor(t) % p.frames, f1 = (f0 + 1) % p.frames, k = t - Math.floor(t);
@@ -797,14 +798,15 @@ export class LtwHud extends UI {
     return this.barShort ? Math.floor(gold / 1000) + 'k' : full;
   }
   // The build phase's timer window, as WC3 shows a map's timer: what to do, and the seconds before the shrines open.
-  prepTimer() {
+  // html: its words (Gem TD's console has its own, src/client/gemtd_hud.js).
+  prepTimer(html = '<b>Build your maze</b><span>The shrines open in <em></em></span>') {
     let el = $('prep-timer');
     if (!el) {
       el = document.createElement('div');
       el.id = 'prep-timer'; el.className = 'ltw-only'; el.setAttribute('role', 'timer');
-      el.innerHTML = '<b>Build your maze</b><span>The shrines open in <em></em></span>';
       $('view-wrap').appendChild(el);
     }
+    if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
     this.prepEl = el; this.prepKey = '';
     el.classList.remove('show'); document.body.classList.remove('prep');
   }

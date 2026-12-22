@@ -2,17 +2,19 @@
 // the join screen an invite link opens (#room=CODE&key=..., on page load or pasted into an open tab), the lobby
 // (seats, the -onextra option, chat, Ready and Start) and what follows a lost connection: rejoining (the seat is kept
 // for 60 seconds) and clear screens for a host who left, a kick, a full or already started game. The match itself is
-// LtwMode.attach(session, { online }) with the online differences (src/client/ltw.js). The netcode (src/net/session.js)
-// is loaded the first time vs Players is used, so Classic Defense and vs Computer never load it. The map is one of the
-// Line Tower Wars maps (the lane map, Tropical Tower Wars or Gem TD): the host picks it on the map picker, and the lobby
-// carries it (lobby.options.map, set with lobby.setOptions({ map })); the lobby has only the map's seats. The invite link
-// names it too (&map=..., which the netcode ignores), so the join screen shows it before the lobby answers.
+// LtwMode.attach(session, { online }) with the online differences (src/client/ltw.js), or GemMode's for Gem TD (src/client/
+// gemtd.js). The netcode (src/net/session.js) is loaded the first time vs Players is used, so Classic Defense and vs
+// Computer never load it. The map is a Line Tower Wars map (the lane map or Tropical Tower Wars) or Gem TD, played by its
+// own rules: the host picks it on the map picker, and the lobby carries it (lobby.options.map and, for Gem TD,
+// lobby.options.rules 'gemtd', set with lobby.setOptions); the lobby has only the map's seats. The invite link names it
+// too (&map=..., which the netcode ignores), so the join screen shows it before the lobby answers.
 // Every name and chat line comes from other players: it is escaped before it goes into the page.
-import { screen, hideScreen, mapPicture, bindPictures } from './screens.js?v=ea7a424f656d';
-import { MAP, mapOf } from './maps.js?v=ea7a424f656d';
-import { PLAYER_HEX, PLAYER_TEXT, DIFFICULTIES, DIFF_NAME, esc } from './common.js?v=ea7a424f656d';
-import { LTW_COLORS, LTW_RULES } from '../data/ltw.js?v=ea7a424f656d';
-import { clickWord } from './touch.js?v=ea7a424f656d';
+import { screen, hideScreen, mapPicture, bindPictures } from './screens.js?v=435e1b9c1d03';
+import { MAP, onlineMapOf as mapOf, onlineOptions } from './maps.js?v=435e1b9c1d03';
+import { GEMTD_RULES } from '../data/gemtd.js?v=435e1b9c1d03';
+import { PLAYER_HEX, PLAYER_TEXT, DIFFICULTIES, DIFF_NAME, esc } from './common.js?v=435e1b9c1d03';
+import { LTW_COLORS, LTW_RULES } from '../data/ltw.js?v=435e1b9c1d03';
+import { clickWord } from './touch.js?v=435e1b9c1d03';
 
 const $ = (id) => document.getElementById(id);
 const NAME_KEY = 'lejdaeron.name';
@@ -22,20 +24,21 @@ const GRACE = LTW_RULES.reconnectGrace;
 const REJOIN_WAIT = 15;      // seconds a rejoin after a lost connection looks for the host (it answers at once if it is there)
 const TRY_OTHER_NETWORK = 'Some school, office and mobile networks block direct connections between browsers. If it keeps failing, try another network (a phone hotspot works).';
 let net = null;
-const loadNet = async () => (net ||= await import('../net/session.js?v=ea7a424f656d'));
+const loadNet = async () => (net ||= await import('../net/session.js?v=435e1b9c1d03'));
 
 export class Online {
-  // ltw: the LtwMode; menu(): back to the map picker; enterGame(): main's mode switch before the game screen takes over;
-  // playing(): whether a Classic or vs Computer game is running
-  constructor({ ltw, menu, enterGame, playing }) {
-    this.ltw = ltw; this.toMenu = menu; this.enterGame = enterGame; this.playing = playing;
+  // ltw: the LtwMode; gem: Gem TD's GemMode (a game by Gem TD's rules); menu(): back to the map picker; enterGame(mode):
+  // main's mode switch before the game screen takes over; playing(): whether a Classic or vs Computer game is running;
+  // screen(): the map mode that has the game screen now (the LtwMode or Gem TD's GemMode), for notices during its game
+  constructor({ ltw, gem = null, menu, enterGame, playing, screen = () => ltw }) {
+    this.ltw = ltw; this.gem = gem; this.game = ltw; this.toMenu = menu; this.enterGame = enterGame; this.playing = playing; this.screen = screen;
     this.lobby = null; this.invite = null; this.pending = null;
     this.attempt = null;      // the host or join that is running: { poll, abort }; Back drops it, and a later one may start
     this.seatSig = new Map(); this.prevSeats = null; this.kickArmed = null;
     this.map = 'ltw';         // the map of the vs Players menu (what a hosted lobby is set to)
     window.addEventListener('hashchange', () => this.hashChanged());
   }
-  inGame() { return this.ltw.active && !!this.ltw.online; }
+  inGame() { return this.game.active && !!this.game.online; }
   name() { try { return localStorage.getItem(NAME_KEY) || ''; } catch { return ''; } }
   saveName(v) { try { localStorage.setItem(NAME_KEY, v); } catch { /* not kept */ } }
   // the invite in the address bar stays while a joiner is in that room (a reload rejoins); replaceState fires no
@@ -58,7 +61,8 @@ export class Online {
     if (this.lobby || this.attempt || this.playing()) {
       this.pending = inv;
       const text = `Leave this game to join room <b>${esc(inv.room)}</b> (the link you opened).`;
-      if (this.ltw.active) this.ltw.hud.message(text, '#ffd84a');
+      const game = this.screen();
+      if (game && game.active) game.hud.message(text, '#ffd84a');
       else this.status(text, 'warn');
       return;
     }
@@ -142,7 +146,7 @@ export class Online {
       const lobby = await n.hostLobby({ name: this.name() || 'Host' });
       if (this.attempt !== attempt) return lobby.leave();   // Back was pressed meanwhile
       this.attempt = null;
-      if (map !== 'ltw' && lobbyMap(lobby) !== map && lobby.setOptions) lobby.setOptions({ map });
+      if (map !== 'ltw' && lobbyMap(lobby) !== map && lobby.setOptions) lobby.setOptions(onlineOptions(map));
       this.enter(lobby, { room: lobby.room, key: lobby.key, map, link: lobby.link + mapTag(map) });
     } catch (e) {
       if (this.attempt !== attempt) return;
@@ -277,7 +281,7 @@ export class Online {
             </div>
             <div class="lb-net" id="lb-net"></div>
             <div class="lb-opt" id="lb-opt"></div>
-            <p class="lb-rules">Everyone starts with ${LTW_RULES.startGold} gold, ${LTW_RULES.startIncome} income and ${LTW_RULES.startLives} lives. Send creeps to the next player, steal their lives, be the last one standing.</p>
+            <p class="lb-rules" id="lb-rules">${rulesText(l)}</p>
           </div>
           <div class="lb-chat">
             <div class="lb-log" id="lb-log"></div>
@@ -318,6 +322,7 @@ export class Online {
       this.shownMap = map.id;
       $('lb-map').innerHTML = mapRow(map); bindPictures($('lb-map'));
       document.querySelector('.ov-box .ov-sub').textContent = `${map.name} · Room ${l.room}`;
+      $('lb-rules').innerHTML = rulesText(l);
       if (this.invite) { this.invite.map = map.id; this.invite.link = this.invite.link.replace(/&map=[a-z]+/i, '') + mapTag(map.id); $('lb-link').value = this.invite.link; if (!l.isHost) this.setHash(this.invite); }
     }
     this.seatChanges(seats);
@@ -344,12 +349,14 @@ export class Online {
     }
     // options
     const opt = $('lb-opt'), extra = l.options.extra !== false;
-    const optHtml = l.isHost
+    // (Gem TD's rules have no lobby option: '-maze' and '-extra' are each player's own, by chat before their first gem)
+    const optHtml = isGem(l) ? `<span class="lb-flag on">On</span><span><b>-maze</b> and <b>-extra</b>: each player may turn them off by chat before their first gem.</span>`
+      : l.isHost
       ? `<button class="lb-toggle${extra ? ' on' : ''}" id="lb-extra" aria-pressed="${extra}">${extra ? 'On' : 'Off'}</button><span>Allow <b>-onextra</b>: a player's income grows by a tenth at every income tick (one player at a time).</span>`
       : `<span class="lb-flag${extra ? ' on' : ''}">${extra ? 'On' : 'Off'}</span><span><b>-onextra</b> ${extra ? 'is allowed in this game' : 'is off in this game'}.</span>`;
     if (opt.dataset.v !== optHtml) {
       opt.dataset.v = optHtml; opt.innerHTML = optHtml;
-      if (l.isHost) $('lb-extra').onclick = () => l.setOptions({ extra: !(l.options.extra !== false) });
+      if (l.isHost && $('lb-extra')) $('lb-extra').onclick = () => l.setOptions({ extra: !(l.options.extra !== false) });
     }
     // start / ready
     const b = $('ov-btn'), mine = l.seats.find(s => s.me);
@@ -458,8 +465,10 @@ export class Online {
     if (this.lobby !== lobby) return;
     clearInterval(this.netTimer);
     hideScreen();
-    this.enterGame();
-    this.ltw.attach(session, { online: { room: lobby.room, link: this.invite.link, isHost: lobby.isHost, onEnd: (e) => this.gameEnded(lobby, e) } });
+    // the game's own screen: Gem TD's rules have Gem TD's (the session's world says which)
+    const game = this.game = session.world.rules === 'gemtd' && this.gem ? this.gem : this.ltw;
+    this.enterGame(game);
+    game.attach(session, { online: { room: lobby.room, link: this.invite.link, isHost: lobby.isHost, onEnd: (e) => this.gameEnded(lobby, e) } });
   }
   // The session ended for a reason other than the end of the match (the game screen has stopped): back to the menu's
   // scene, with the screen that says what happened on top.
@@ -477,7 +486,7 @@ export class Online {
     this.lobby = null;
     if (this.inGame()) {   // after the end of the match: the room is gone, so is its link in the address bar
       this.setHash(null); this.invite = null;
-      if (e.reason === 'host-left') this.ltw.hud.message('The host has left. The game is over.', '#ffd84a');
+      if (e.reason === 'host-left') this.game.hud.message('The host has left. The game is over.', '#ffd84a');
       return;
     }
     if (e.reason === 'left') { this.setHash(null); this.invite = null; return; }   // left on purpose (the seat is gone)
@@ -500,6 +509,11 @@ export class Online {
   }
 }
 
+// Whether the lobby plays Gem TD's own rules, and the lobby's rules in a line.
+const isGem = (l) => !!(l && l.options && l.options.rules === 'gemtd');
+const rulesText = (l) => (isGem(l)
+  ? `Everyone plays a field of their own: ${GEMTD_RULES.gemsPerRound} gems a round, ${GEMTD_RULES.finalLevel} levels. The ranking goes by the level reached, then by the damage dealt on it. A leak from level ${GEMTD_RULES.leak.safeBelowLevel} on is out.`
+  : `Everyone starts with ${LTW_RULES.startGold} gold, ${LTW_RULES.startIncome} income and ${LTW_RULES.startLives} lives. Send creeps to the next player, steal their lives, be the last one standing.`);
 // The lobby's map ('ltw' until the host's lobby says another), and the seats it has (a map layout has fewer).
 const lobbyMap = (l) => mapOf(l && l.options && l.options.map).id;
 const mapSeats = (l) => { const n = mapOf(lobbyMap(l)).maxPlayers || 8; return l.seats.filter(s => s.slot <= n); };

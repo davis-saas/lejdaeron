@@ -29,9 +29,9 @@
 // Sprite entries (towers, props, terrain sprites, icons, portraits) keep their v2 fields (page, sx, sy, w, h, ax, ay in
 // manifest px) and get img and ss, the base image and its scale, for the console's own drawings (src(m) below).
 // Animations (creeps, tower attacks and idles, effects, water glints) are drawn per frame through art.at(page, sx, sy).
-import { LIGHT, BASE_SET, UP_SET, UP_CAP, UP_AT, upgrades } from './device.js?v=ea7a424f656d';
+import { LIGHT, BASE_SET, UP_SET, UP_CAP, UP_AT, upgrades } from './device.js?v=435e1b9c1d03';
 
-export const BUILD = 'ea7a424f656d';
+export const BUILD = '435e1b9c1d03';
 export const ROOT = 'assets/v2/';
 const V = BUILD || String(Date.now());
 const url = (path) => `${ROOT}${path}?v=${V}`;
@@ -344,20 +344,30 @@ class CanvasCache {
 const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h)); return c; };
 
 // A creep frame's slowed ('slow') or hit ('hit') look: the frame with the tint over it, made the first time it is drawn
-// and kept per frame (page, rectangle, set), so only the frames actually drawn tinted cost a canvas.
+// and kept per frame (page, rectangle, set), so only the frames actually drawn tinted cost a canvas. `tone` [r, g, b]:
+// a creep's own vertex colour (Gem TD's creeps carry the map's uclr / uclg / uclb), multiplied into the frame first.
 const TINTS = { slow: 'rgba(80,160,255,0.45)', hit: 'rgba(255,255,255,0.55)' };
 const tints = new CanvasCache((LIGHT ? 8 : 48) * MB);
-export function tintedFrame(pg, r, kind) {
-  const q = art.pick(pg).q, key = `${kind}|${r[0]}|${r[1]}|${q}|${r.pg}`;
+export function tintedFrame(pg, r, kind, tone = null) {
+  const q = art.pick(pg).q, key = `${kind}|${tone || ''}|${r[0]}|${r[1]}|${q}|${r.pg}`;
   let c = tints.get(key);
   if (!c) {
     c = canvas(r[2] * q, r[3] * q);
     c.q = q;
     const x = c.getContext('2d'), S = art.at(pg, r[0], r[1], true);
     x.drawImage(S.img, S.x, S.y, r[2] * S.q, r[3] * S.q, 0, 0, c.width, c.height);
-    x.globalCompositeOperation = 'source-atop';
-    x.fillStyle = TINTS[kind];
-    x.fillRect(0, 0, c.width, c.height);
+    if (tone) {   // multiply, then keep only the frame's own pixels
+      x.globalCompositeOperation = 'multiply';
+      x.fillStyle = `rgb(${tone[0]},${tone[1]},${tone[2]})`;
+      x.fillRect(0, 0, c.width, c.height);
+      x.globalCompositeOperation = 'destination-in';
+      x.drawImage(S.img, S.x, S.y, r[2] * S.q, r[3] * S.q, 0, 0, c.width, c.height);
+    }
+    if (TINTS[kind]) {
+      x.globalCompositeOperation = 'source-atop';
+      x.fillStyle = TINTS[kind];
+      x.fillRect(0, 0, c.width, c.height);
+    }
     tints.set(key, c);
   }
   return c;

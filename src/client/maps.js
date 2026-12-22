@@ -3,12 +3,17 @@
 // tools/make_map_previews.mjs), ttw.jpg and gemtd.jpg come from the map research (docs/maps-research.md). A map with no
 // modes is not playable yet: its card is locked and starts nothing. The paths are written out in full so that
 // tools/publish.mjs, which copies every assets/... path a module names, publishes the pictures.
-import { BUILD } from '../assets.js?v=ea7a424f656d';
+import { BUILD } from '../assets.js?v=435e1b9c1d03';
+import { GEMTD_RULES, GEMTD_FIELDS } from '../data/gemtd.js?v=435e1b9c1d03';
+import { TTW_RULES, TTW_START } from '../data/ttw.js?v=435e1b9c1d03';
+
+const GEMS = GEMTD_RULES.gemsPerRound, LEVELS = GEMTD_RULES.finalLevel, CHECKPOINTS = GEMTD_FIELDS[0].checkpoints.length;
 
 const V = BUILD || String(Date.now());   // as src/assets.js versions the art: the build's stamp, or a fresh load
 
 // modes: the ways to play a map, in the order its screen offers them (id: what src/main.js starts). Tropical Tower
-// Wars and Gem TD are map layouts of Line Tower Wars (docs/SPEC-ltw.md "Map layouts"): its rules on their ground.
+// Wars and Gem TD play by their own rules (src/client/ttw.js, src/client/gemtd.js); their old Line Tower Wars layouts
+// are kept for the headless tools only.
 // maxPlayers: the seats the map has (vs Computer offers that many minus one bots, a lobby that many seats).
 export const MAPS = [
   { id: 'classic', name: 'Classic', players: '1 player', preview: 'assets/maps/classic.jpg',
@@ -20,26 +25,36 @@ export const MAPS = [
       { id: 'computer', name: 'vs Computer', text: 'Against 1 to 7 computer players, easy to insane. Maze your lane, send creeps, steal lives.' },
       { id: 'players', name: 'vs Players', text: 'Online with 2 to 8 players. Host a game and send the invite link; empty seats can be computers.' },
     ] },
-  { id: 'ttw', name: 'Tropical Tower Wars', players: '2 to 6 players', maxPlayers: 6, preview: 'assets/maps/ttw.jpg',
-    about: 'Line Tower Wars on the tropical island: each player holds an area of the island and mazes it with towers. Creeps you send go to the next player, and a creep that gets through steals a life for you.',
+  { id: 'ttw', name: 'Tropical Tower Wars', players: '1 to 6 players', maxPlayers: 6, preview: 'assets/maps/ttw.jpg',
+    about: `Two teams of three on the two halves of a tropical island, ${TTW_START.lives} lives each. Pick a race, build its towers in your area, and send creeps from your shrines to the other half: every creep that boards a team's ship costs it a life.`,
+    // Tropical Tower Wars' own rules (src/ttw/match.js, docs/SPEC-ttw.md; the client src/client/ttw.js, Phase 10).
+    // vs Players comes with Phase 11.
     modes: [
-      { id: 'computer', name: 'vs Computer', text: 'Against 1 to 5 computer players, easy to insane. Maze your area, send creeps, steal lives.' },
-      { id: 'players', name: 'vs Players', text: 'Online with 2 to 6 players. Host a game and send the invite link; empty seats can be computers.' },
+      { id: 'computer', name: 'vs Computer', text: `Your team against the computer: up to 5 computer players, easy to insane, on the two teams. A round every ${TTW_RULES.round.every} seconds.` },
+      { id: 'practice', name: 'Practice', text: 'Training: your half alone, your sends come to you, the training shrines open.' },
     ] },
-  { id: 'gemtd', name: 'Gem TD', players: '2 to 8 players', maxPlayers: 8, preview: 'assets/maps/gemtd.jpg',
-    about: 'Line Tower Wars on the Gem TD fields: creeps walk from the spawn past seven checkpoints to the exit, and you maze the field between them. Creeps you send go to the next player, and a creep that gets through steals a life for you.',
-    // Locked for now (owner's call, 6 Nov 2026): games between strong players never end on its long mazes and slow
-    // down late on. Restore these modes once that is solved (docs/SPEC-ltw.md "Map layouts", open decision).
-    modes: [], modesLater: [
-      { id: 'computer', name: 'vs Computer', text: 'Against 1 to 7 computer players, easy to insane. Maze your field, send creeps, steal lives.' },
-      { id: 'players', name: 'vs Players', text: 'Online with 2 to 8 players. Host a game and send the invite link; empty seats can be computers.' },
+  { id: 'gemtd', name: 'Gem TD', players: '1 to 8 players', maxPlayers: 8, preview: 'assets/maps/gemtd.jpg',
+    about: `Each player has a field of their own. Every round you place ${GEMS} random gems, keep one (or combine them into a better one) and the rest become rocks of your maze; then the level walks from the spawn past ${CHECKPOINTS} checkpoints to the exit. Survive the ${LEVELS} levels, and rank by how far you get.`,
+    // Gem TD's own rules (src/gemtd/match.js, docs/SPEC-gemtd.md); vs Players: the host's browser runs the GemMatch
+    // (src/net/host.js with src/net/gem.js, docs/PLAN-maps.md Phase 6).
+    modes: [
+      { id: 'computer', name: 'vs Computer', text: 'Race 1 to 7 computer players, each on a field of their own, easy to insane. Highest level wins.' },
+      { id: 'players', name: 'vs Players', text: 'Online with 2 to 8 players, each on a field of their own. Host a game and send the invite link; empty seats can be computers.' },
+      { id: 'practice', name: 'Practice', text: `Your field alone: the ${LEVELS} levels at your own pace (pause and speed up as you like).` },
     ] },
 ];
 export const MAP = Object.fromEntries(MAPS.map((m) => [m.id, m]));
 export const playable = (m) => m.modes.length > 0;
-// The Line Tower Wars maps (the lane map and the two map layouts): the same rules, vs Computer and vs Players.
-export const LTW_MAPS = ['ltw', 'ttw', 'gemtd'];
+// The Line Tower Wars maps (the lane map and its island layout): the same rules, vs Computer and vs Players. (An invite
+// that names another map falls back to the lane map.)
+export const LTW_MAPS = ['ltw', 'ttw'];
 export const mapOf = (id) => MAP[LTW_MAPS.includes(id) ? id : 'ltw'];
+// The maps vs Players hosts: the lane map, and Gem TD by its own rules (lobby option rules: 'gemtd'). Tropical Tower
+// Wars by its own rules goes online with Phase 11 (an invite that names it falls back to the lane map until then).
+export const ONLINE_MAPS = ['ltw', 'gemtd'];
+export const onlineMapOf = (id) => MAP[ONLINE_MAPS.includes(id) ? id : 'ltw'];
+// The lobby options a vs Players game on map `id` is hosted with.
+export const onlineOptions = (id) => (id === 'gemtd' ? { map: 'gemtd', rules: 'gemtd' } : { map: id });
 // What a player defends on the map: a lane, an area of the island, a Gem TD field.
 export const areaWord = (id) => ({ ttw: 'area', gemtd: 'field' })[id] || 'lane';
 export const previewUrl = (m) => `${m.preview}?v=${V}`;

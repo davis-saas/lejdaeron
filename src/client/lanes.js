@@ -4,14 +4,15 @@
 // unchanged. Per frame: the lane ground (cached at the current zoom, one canvas shared by every lane) for each lane in
 // view, then each lane's depth-sorted props, towers, creeps and tech area, then missiles, particles and bars, then the
 // name plates.
-import { Renderer, P, K, TK, sx, sy, hexA, drawFlame, arrived } from '../render.js?v=ea7a424f656d';
-import { SIN, TOP, TILE } from '../level.js?v=ea7a424f656d';
-import { SPAWN_U, EXIT_U, LANE_ROWS } from '../lane.js?v=ea7a424f656d';
-import { mulberry32 } from '../rng.js?v=ea7a424f656d';
-import { art, src } from '../assets.js?v=ea7a424f656d';
-import { pixelRatio, canvasScale, LIGHT } from '../device.js?v=ea7a424f656d';
-import { sheet, drawFrame, loopFrame } from '../sheets.js?v=ea7a424f656d';
-import { LANE_PITCH, LANE_X0, LANE_X1, LANE_Y0, LANE_Y1, BAND, laneDY, PLAYER_HEX, PLAYER_TEXT, techArea, botNamed } from './common.js?v=ea7a424f656d';
+import { Renderer, P, K, TK, sx, sy, hexA, drawFlame, arrived } from '../render.js?v=435e1b9c1d03';
+import { SIN, TOP, TILE } from '../level.js?v=435e1b9c1d03';
+import { SPAWN_U, EXIT_U, LANE_ROWS } from '../lane.js?v=435e1b9c1d03';
+import { mulberry32 } from '../rng.js?v=435e1b9c1d03';
+import { art, src } from '../assets.js?v=435e1b9c1d03';
+import { pixelRatio, canvasScale, LIGHT } from '../device.js?v=435e1b9c1d03';
+import { sheet, drawFrame, loopFrame } from '../sheets.js?v=435e1b9c1d03';
+import { LANE_PITCH, LANE_X0, LANE_X1, LANE_Y0, LANE_Y1, BAND, laneDY, PLAYER_HEX, PLAYER_TEXT, techArea, botNamed } from './common.js?v=435e1b9c1d03';
+import { artKey } from '../defs.js?v=435e1b9c1d03';
 
 // One band, logical px. The lane art may reach past the plazas (manifest.lane x0, x1: water beyond them); the
 // constructor takes its extent from the manifest.
@@ -228,7 +229,7 @@ export class LaneRenderer extends Renderer {
   }
   // a tower that attackers have hurt (phase 3), over its roof
   towerBar(ctx, tw) {
-    const m = this.man.towers[tw.def.id];
+    const m = this.man.towers[artKey(tw.def)];
     this.hpBar(ctx, sx(tw.x), sy(tw.y) - m.ay * TK - 2, P * 0.7, Math.max(0, tw.hp / tw.maxHp));
   }
   hpBar(ctx, X, top, w, k) {
@@ -536,7 +537,7 @@ export class LaneRenderer extends Renderer {
 
   drawGhost(ctx, lane, view) {
     const def = view.placing, h = view.hover;
-    const m = this.man.towers[def.id];
+    const m = this.man.towers[artKey(def)];
     const X = sx(h.c + 0.5), Y = sy(h.r + 0.5);
     const ok = h.why === null;
     this.ring(ctx, X, Y, def.range / TILE * P, ok ? 'rgba(160,255,140,0.8)' : 'rgba(255,120,100,0.8)', 1.5, [6, 5], ok ? 'rgba(120,255,100,0.06)' : 'rgba(255,80,60,0.06)');

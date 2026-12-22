@@ -29,15 +29,15 @@
 // Map layouts (docs/SPEC-ltw.md): new Match({ map: 'ltw' | 'gemtd' | 'ttw', ... }) (or options.map) plays the same rules on
 // the lane map (the default), Gem TD's fields (up to 8 players) or Tropical Tower Wars' areas (up to 6): slot S defends
 // area S of the map (match.layouts[S], lanes[S].layout). A slot past the map's areas throws.
-import { Lane, addGold, addLumber, requiresText, techUnlocks } from './lane.js?v=ea7a424f656d';
-import { LTW_RULES, LTW_UNITS, LTW_SHOPS, LTW_CREEP_FIX, LTW_COLORS, LTW_MESSAGES, LTW_TECH, LTW_TECH_ORDER, LTW_ARCADE, LTW_CHAT } from './data/ltw.js?v=ea7a424f656d';
-import { mulberry32 } from './rng.js?v=ea7a424f656d';
-import { isMapId, layoutFor, mapPlayers, MAP_NAMES } from './maps.js?v=ea7a424f656d';
+//
+// LtwMatch extends MatchBase (src/match_base.js: the clock, step/run, players, leaving, phase and events); `Match` is
+// its old name and stays exported. src/modes.js's createMatch(map, opts) makes the match a game is played with.
+import { Lane, addGold, addLumber, requiresText, techUnlocks } from './lane.js?v=435e1b9c1d03';
+import { LTW_RULES, LTW_UNITS, LTW_SHOPS, LTW_CREEP_FIX, LTW_COLORS, LTW_MESSAGES, LTW_TECH, LTW_TECH_ORDER, LTW_ARCADE, LTW_CHAT } from './data/ltw.js?v=435e1b9c1d03';
+import { isMapId, layoutFor, mapPlayers, MAP_NAMES } from './maps.js?v=435e1b9c1d03';
+import { MatchBase, TPS, STEP, MAX_STEP, ticksOf as T } from './match_base.js?v=435e1b9c1d03';
 
-export const TPS = 60;                 // fixed ticks per second
-export const STEP = 1 / TPS;
-export const MAX_STEP = 0.25;          // seconds of ticks one step(dt) call may run; a longer dt drops the rest
-const T = (seconds) => Math.round(seconds * TPS);
+export { TPS, STEP, MAX_STEP };
 const R = LTW_RULES;
 const fail = (why) => ({ ok: false, why });
 const fill = (text, vars) => text.replace(/\{(\w+)\}/g, (_, k) => vars[k]);
@@ -49,23 +49,19 @@ export function waitText(seconds) { const n = Math.max(1, Math.ceil(seconds - 1e
 export const prepWhy = (left) => `The shrines open in ${waitText(left)}.`;
 export const prepArcadeWhy = (left) => `The Arcade opens in ${waitText(left)}.`;
 
-export class Match {
+export class LtwMatch extends MatchBase {
   constructor({ slots = [], seed = 1, rng = null, options = {}, map = undefined } = {}) {
-    this.seed = seed;
     // Lobby options: extra (default true, like the map): whether '-onextra' works; prep: seconds of build phase; map: the
     // layout id (the `map` argument wins over options.map).
     const prep = options && typeof options.prep === 'number' && options.prep >= 0 && options.prep <= PREP_MAX ? options.prep : PREP_TIME;
     const mapId = map ?? (options && options.map) ?? 'ltw';
     if (!isMapId(mapId)) throw new Error('unknown map ' + mapId);
+    super({ seed, rng, prep });
     this.map = mapId;
     this.layouts = {};
     this.options = { extra: (options && typeof options.extra === 'boolean') ? options.extra : LTW_RULES.extra, prep, map: mapId };
-    this.prepTicks = T(prep);           // the map's clock starts when the build phase ends
     this.extra = { on: false, slot: null };   // the map's udg_cont / udg_player: one player at a time, first come
-    this.rng = rng || mulberry32(seed);
-    this.ticks = 0; this.time = 0; this.acc = 0;
-    this.events = [];
-    this.players = {}; this.lanes = {}; this.stock = {}; this.itemStock = {};
+    this.lanes = {}; this.stock = {}; this.itemStock = {};
     this.ids = { next: 1 };             // one id counter for every lane of this match (ids never depend on other matches)
     const list = slots.map(s => (typeof s === 'number' ? { slot: s } : s)).sort((a, b) => a.slot - b.slot);
     for (const s of list) {
@@ -92,7 +88,6 @@ export class Match {
     // The ring: occupied slots in slot order, empty slots pruned. Eliminated players stay listed but are skipped.
     this.ring = list.map(s => s.slot);
     this.transit = [];                  // creeps stopped for 1 s at a skipped lane: { creep, lane, at }
-    this.winner = null; this.phase = this.prepTicks > 0 ? 'prep' : 'playing'; this.overAt = null;
     this.timers = {
       income: T(R.incomeInterval), sweep: T(R.leaverSweep), victory: T(R.victoryInterval), victoryDelay: T(R.victoryDelay),
       skip: T(R.skipWait),
@@ -103,15 +98,9 @@ export class Match {
   }
 
   // ---------- queries ----------
-  // The map's clock: seconds since the build phase ended (negative during it). Every map timer counts on it.
-  get playTime() { return (this.ticks - this.prepTicks) / TPS; }
-  get prepLeft() { return Math.max(0, this.prepTicks - this.ticks) / TPS; }
+  // (playTime, prepLeft, player(slot), alivePlayers(): MatchBase's.)
   // Seconds to the next income tick (the first comes one interval after the build phase).
   get incomeTimer() { const k = this.ticks - this.prepTicks, T = this.timers.income; return (k < 0 ? T - k : T - k % T) / TPS; }
-  // The player in `slot`, or null. Slots are integers: '3' (a DOM dataset value, a JSON key) or 'toString' is not a slot,
-  // because every ring check compares slots with ===.
-  player(slot) { return Number.isInteger(slot) && Object.hasOwn(this.players, slot) ? this.players[slot] : null; }
-  alivePlayers() { return this.ring.filter(s => this.players[s].alive); }
   // The next living slot after `slot` in ring order (`slot` itself if it is the only one alive, null if none).
   next(slot) {
     const ring = this.ring, n = ring.length;
@@ -416,30 +405,15 @@ export class Match {
     this.emit({ type: 'sent', from: slot, to, unit, n: u.copies, income });
     return { ok: true, why: null, to, n: u.copies, income };
   }
-  // A player leaves: removed at the next leaver sweep once `grace` seconds have passed (0 offline, 60 online; the host
-  // decides, see command() for what a player may ask). Until then creeps that enter their lane get no orders and stand
-  // idle, as in the map (region_N only orders creeps while the slot is PLAYING).
-  leave(slot, { grace = 0 } = {}) {
-    const p = this.player(slot);
-    if (!p || p.left || !p.alive) return false;
-    p.left = true; p.leftAt = this.ticks; p.graceTicks = typeof grace === 'number' && grace > 0 && grace < Infinity ? T(grace) : 0;
-    this.emit({ type: 'left', slot });
-    return true;
-  }
-  // Back inside the grace (online only, an adaptation): the lane plays on and its idle creeps get their orders.
-  rejoin(slot) {
-    const p = this.player(slot);
-    if (!p || !p.left || !p.alive || p.kicked) return false;
-    p.left = false; p.leftAt = null;
-    for (const c of this.lanes[slot].creeps) c.idle = false;
-    this.emit({ type: 'rejoined', slot });
-    return true;
-  }
+  // A player leaves (MatchBase.leave): removed at the next leaver sweep once `grace` seconds have passed (0 offline, 60
+  // online; the host decides, see command() for what a player may ask). Until then creeps that enter their lane get no
+  // orders and stand idle, as in the map (region_N only orders creeps while the slot is PLAYING).
+  // Back inside the grace (MatchBase.rejoin, online only, an adaptation): the lane plays on and its idle creeps get their
+  // orders.
+  rejoined(slot) { for (const c of this.lanes[slot].creeps) c.idle = false; }
 
   // ---------- events ----------
-  emit(e) { e.t = this.time; this.events.push(e); }
-  // A map message to one slot (null: everyone). `duration` is the seconds the map shows a timed text for.
-  message(to, text, duration) { const e = { type: 'message', to, text }; if (duration !== undefined) e.duration = duration; this.emit(e); }
+  // (emit, message: MatchBase's.)
   // The map's income list "1)  X" .. "11)  X", one message per slot. A slot nobody plays keeps the map's starting
   // income (Initialisation sets all 11). On a map layout only its seats are listed (Gem TD 8, Tropical Tower Wars 6).
   incomeList(to, line, duration) {
@@ -448,21 +422,12 @@ export class Match {
       this.message(to, fill(line, { slot: s, income: q ? q.income : R.startIncome }), duration);
     }
   }
-  clearEvents() { this.events.length = 0; for (const s of this.ring) this.lanes[s].events.length = 0; }
+  clearEvents() { super.clearEvents(); for (const s of this.ring) this.lanes[s].events.length = 0; }
 
   // ---------- simulation ----------
-  // Runs the fixed ticks that dt covers. A bad dt (NaN, negative, Infinity) is ignored, and one call runs at most
-  // MAX_STEP seconds of ticks: the rest is dropped, so a long pause (a background tab) never freezes the page.
-  step(dt = STEP) {
-    if (this.phase === 'over' || typeof dt !== 'number' || !(dt >= 0) || dt === Infinity) return 0;
-    this.acc = Math.min(this.acc + dt, MAX_STEP);
-    let n = 0;
-    while (this.acc >= STEP - 1e-9 && this.phase !== 'over') { this.acc -= STEP; this.tick(); n++; }
-    return n;
-  }
-  run(seconds) { const n = T(seconds); for (let i = 0; i < n && this.phase !== 'over'; i++) this.tick(); }
+  // (step(dt), run(seconds): MatchBase's.)
   tick() {
-    this.ticks++; this.time = this.ticks / TPS;
+    super.tick();
     // k: the map's clock in ticks. The build phase ends on the tick the clock reaches 0, so with no build phase (or
     // after it) every timer fires on the same map tick as in the map.
     const k = this.ticks - this.prepTicks, tm = this.timers;
@@ -493,7 +458,7 @@ export class Match {
     for (const w of tm.warnings) if (k % w.every === 0) this.message(null, w.text);
     if (tm.lag && k % tm.lag.every === 0) this.message(null, tm.lag.text);
     if (this.winner === null && this.overAt === null && k % tm.victory === 0) this.checkVictory();
-    if (this.overAt !== null && this.ticks >= this.overAt) { this.phase = 'over'; this.emit({ type: 'over', winner: this.winner }); }
+    this.endIfDue();
   }
   // A creep reaches lane `to` (the map teleports it into depart_N). The creep owner's own lane and a dead player's lane
   // stop it for 1 s (the map's 'Copier') and pass it on to the next lane in the ring, one lane at a time.
@@ -589,3 +554,5 @@ export class Match {
     }
   }
 }
+// The old name, kept for everything that imports it.
+export const Match = LtwMatch;

@@ -8,8 +8,9 @@
 //   s.command({ type: 'chat', text: '-destroy', towers: [id] });   // chat goes through match.command: 'chat' {slot, name, text}
 //   s.speed = 2; s.paused = true;
 //   createLocalSession({ map: 'gemtd', slots, seed })   // a map layout: Gem TD or Tropical Tower Wars
-import { Match, STEP } from './match.js?v=ea7a424f656d';
-import { Bot } from './bot.js?v=ea7a424f656d';
+//   createLocalSession({ map: 'gemtd', slots, seed, options: { rules: 'gemtd' } })   // Gem TD's own rules (GemMatch)
+import { STEP } from './match.js?v=435e1b9c1d03';
+import { createMatch, createBot } from './modes.js?v=435e1b9c1d03';
 
 const MAX_CATCHUP = 1.0;     // seconds of real time one timer call may make up (background tabs fire about once a second)
 const BUDGET = 40;           // ms of simulation per call; beyond it the match runs slower instead of freezing the page
@@ -18,9 +19,9 @@ const IDLE = 100;            // ms without a tick() call before the timer steps 
 
 // map: 'ltw' (the lane map, the default), 'gemtd' or 'ttw' (docs/SPEC-ltw.md "Map layouts")
 export function createLocalSession({ slots, seed = randomSeed(), me = 1, options = {}, map = 'ltw' } = {}) {
-  // options: as Match's (the build phase is on by default); the lane map's Match is made exactly as before
-  const match = map && map !== 'ltw' ? new Match({ map, slots, seed, options }) : new Match({ slots, seed, options });
-  const bots = slots.filter(s => s.kind === 'bot').map(s => new Bot(match, s.slot, s.difficulty || 'normal'));
+  // options: as Match's (the build phase is on by default); createMatch makes the lane map's Match exactly as before
+  const match = createMatch(map, { slots, seed, options });
+  const bots = slots.filter(s => s.kind === 'bot').map(s => createBot(match, s.slot, s.difficulty || 'normal'));
   const handlers = {};
   const emit = (type, data) => { for (const fn of handlers[type] || []) fn(data); };
   let last = performance.now(), driven = -1e9, acc = 0, ended = false, timer = null;
@@ -73,7 +74,7 @@ export function createLocalSession({ slots, seed = randomSeed(), me = 1, options
       if (performance.now() - now > BUDGET) { acc = 0; break; }
     }
     trim(match.events);
-    for (const s of match.ring) trim(match.lanes[s].events);
+    for (const L of Object.values(match.lanes)) trim(L.events);   // (Tropical Tower Wars keys its two fields by team)
     if (match.phase === 'over' && !ended) { ended = true; emit('end', { winner: match.winner }); }
   }
   timer = setInterval(() => { const now = performance.now(); if (now - driven > IDLE) run(now); }, 1000 / 60);

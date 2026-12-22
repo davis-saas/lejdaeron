@@ -6,8 +6,8 @@
 //   { t: 'msg', peer, d }                an ArrayBuffer from a remote peer
 //   { t: 'close', message }              the host leaves: everyone is told, then the worker stops
 // and to the page: { t: 'send', peer, d }, { t: 'drop', peer }, { t: 'log', text }, { t: 'closed' }.
-import { HostCore, LOCAL } from './host.js?v=ea7a424f656d';
-import { prover, remoteId } from './auth.js?v=ea7a424f656d';
+import { HostCore, LOCAL } from './host.js?v=435e1b9c1d03';
+import { prover, remoteId } from './auth.js?v=435e1b9c1d03';
 
 let core = null, local = null, timer = null;
 const post = (m, transfer) => self.postMessage(m, transfer || []);
