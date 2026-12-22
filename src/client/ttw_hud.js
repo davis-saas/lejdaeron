@@ -12,15 +12,15 @@
 //     chat line the map parses);
 //   - the race pick screen: the four summoning shrines and their races (src/client/ttw.js opens it);
 //   - the info panel, the portrait, the minimap (towers in their owner's colour), the map's messages.
-import { LtwHud } from './hud.js?v=435e1b9c1d03';
-import { ARMOR_NAME, placeTip, cardTipRect } from '../ui.js?v=435e1b9c1d03';
-import { TTW_RACES, TTW_RESEARCHES } from '../data/ttw_races.js?v=435e1b9c1d03';
-import { TTW_SHRINES, TTW_RULES } from '../data/ttw.js?v=435e1b9c1d03';
-import { ttwCard, ttwTabs, boardModel, titleLine, nextRoundIn, modeLine, modeText, unitLines } from './ttw_card.js?v=435e1b9c1d03';
-import { PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, clock, short } from './common.js?v=435e1b9c1d03';
-import { lastInput, phone } from './touch.js?v=435e1b9c1d03';
-import { pixelRatio } from '../device.js?v=435e1b9c1d03';
-import { TPS } from '../match_base.js?v=435e1b9c1d03';
+import { LtwHud } from './hud.js?v=81e39cbc57a8';
+import { ARMOR_NAME, placeTip, cardTipRect } from '../ui.js?v=81e39cbc57a8';
+import { TTW_RACES, TTW_RESEARCHES } from '../data/ttw_races.js?v=81e39cbc57a8';
+import { TTW_SHRINES, TTW_RULES } from '../data/ttw.js?v=81e39cbc57a8';
+import { ttwCard, ttwTabs, boardModel, titleLine, nextRoundIn, modeLine, modeText, unitLines, commands } from './ttw_card.js?v=81e39cbc57a8';
+import { TTW_HEX as PLAYER_HEX, TTW_TEXT as PLAYER_TEXT, DIFF_NAME, esc, clock, short } from './common.js?v=81e39cbc57a8';
+import { lastInput, phone } from './touch.js?v=81e39cbc57a8';
+import { pixelRatio } from '../device.js?v=81e39cbc57a8';
+import { TPS } from '../match_base.js?v=81e39cbc57a8';
 
 const $ = (id) => document.getElementById(id);
 function setText(e, v) { if (!e) return; const s = String(v); if (e.textContent !== s) e.textContent = s; }
@@ -61,7 +61,7 @@ export class TtwHud extends LtwHud {
   }
   setTab(i) {
     const v = this.act.view();
-    if (v.sel && v.sel.o.def.upgrades && v.sel.o.owner === this.slot) v.sel = null;   // my tower's card would hide the tab
+    if (v.sel && v.sel.o.def.upgrades && commands(this.m, this.slot, v.sel.o)) v.sel = null;   // my tower's card would hide the tab
     this.tab = (i + this.tabs.length) % this.tabs.length;
     [...$('cmd-tabs').children].forEach((b, k) => b.classList.toggle('on', k === this.tab));
     this.hideTip();
@@ -303,6 +303,7 @@ export class TtwHud extends LtwHud {
   }
 
   // ---------------------------------------------------------------- messages
+  colorOf(slot) { return PLAYER_TEXT[slot]; }
   handle(e) {
     const m = this.m, me = this.slot, name = (s) => (m.players[s] ? m.players[s].name : '?');
     const who = (s) => `<b style="color:${PLAYER_TEXT[s] || '#fff'}">${esc(name(s))}</b>`;
@@ -310,7 +311,11 @@ export class TtwHud extends LtwHud {
     switch (e.type) {
       case 'message': {
         if (e.to !== null && e.to !== undefined && e.to !== me) break;
-        for (const line of String(e.text).split('\n')) this.message(esc(line), e.to === me ? '#ffd84a' : '#e6dcc6', '', e.duration);
+        if (e.rows) {   // a list (-income, -value, -ct), one message: "<name in its colour>: <figure>" a line
+          this.message(String(e.text).split('\n').map((l, i) => (e.rows[i] ? who(e.rows[i]) + esc(l.slice(name(e.rows[i]).length)) : esc(l))).join('<br>'), '#ffd84a', '', e.duration);
+          break;
+        }
+        for (const line of String(e.text).split('\n')) this.message(line.trim() ? esc(line) : '&nbsp;', e.to === me ? '#ffd84a' : '#e6dcc6', '', e.duration);
         break;
       }
       case 'round': if (e.round === 1) this.announce('Round 1', 'Income and lumber: the shrines sell'); break;
@@ -324,6 +329,7 @@ export class TtwHud extends LtwHud {
       case 'vault': if (m.players[e.slot] && m.players[e.slot].team === myTeam) this.message(`${who(e.slot)} cast <b>${esc(this.mode.spellName(e.spell))}</b>.`, '#a6d6ff'); break;
       case 'won': this.announce(`${m.teams[e.team].name} won!`, `Score ${e.score[0]}-${e.score[1]} after ${e.round} rounds`); break;
       case 'left': this.message(`${who(e.slot)} has left the game.`, '#e6dcc6'); break;
+      case 'rejoined': this.message(`${who(e.slot)} is back in the game.`, '#e6dcc6'); break;
     }
   }
 
@@ -337,7 +343,7 @@ export class TtwHud extends LtwHud {
     setText($('r-income'), short(p.income));
     setText($('r-income-t'), m.phase === 'over' ? '' : nextRoundIn(m) + 's');
     setText($('r-lives'), m.teams[p.team].lives);
-    setHtml($('tb-title'), `<b class="gold-text">${this.mode.practice ? 'Practice' : 'vs Computer'}</b><small>${esc(titleLine(m))}${s.paused ? ' · paused' : ''}</small>`);
+    setHtml($('tb-title'), `<b class="gold-text">${this.mode.online ? 'vs Players' : this.mode.practice ? 'Practice' : 'vs Computer'}</b><small>${esc(titleLine(m))}${s.paused ? ' · paused' : ''}</small>`);
     this.cmdT -= 1;
     if (force || this.cmdT <= 0) {
       this.renderCommands(view);

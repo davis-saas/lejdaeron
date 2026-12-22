@@ -6,20 +6,20 @@
 // banner shows while the host doesn't answer. The lobby and the screens after a lost connection are src/client/online.js.
 // A finger plays it too (src/client/touch.js): taps, long presses for what hovering shows, one finger to pan, two to
 // pinch, and buttons over the view for the zoom and the jumps that F1 and F2 make.
-import { createLocalSession } from '../session_local.js?v=435e1b9c1d03';
-import { FX } from '../fx.js?v=435e1b9c1d03';
-import { P, sx, sy } from '../render.js?v=435e1b9c1d03';
-import { SIN, TOP } from '../level.js?v=435e1b9c1d03';
-import { LTW_UNITS, LTW_RULES, LTW_TECH } from '../data/ltw.js?v=435e1b9c1d03';
-import { Camera } from './camera.js?v=435e1b9c1d03';
-import { Gestures, isTouch, lastInput, clickWord } from './touch.js?v=435e1b9c1d03';
-import { LaneRenderer } from './lanes.js?v=435e1b9c1d03';
-import { WorldRenderer, worldPlan } from './world.js?v=435e1b9c1d03';
-import { mapOf, areaWord } from './maps.js?v=435e1b9c1d03';
-import { LtwHud, TECH_TAB, mapClock } from './hud.js?v=435e1b9c1d03';
-import { screen, hideScreen, screenShown, slotsFor, settingsLine, bindSettings } from './screens.js?v=435e1b9c1d03';
-import { LIGHT, pixelRatio } from '../device.js?v=435e1b9c1d03';
-import { LANE_PITCH, LANE_X0, LANE_X1, LANE_Y0, LANE_Y1, laneDY, laneOrder, techArea, PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, ordinal, short, botNamed } from './common.js?v=435e1b9c1d03';
+import { createLocalSession } from '../session_local.js?v=81e39cbc57a8';
+import { FX } from '../fx.js?v=81e39cbc57a8';
+import { P, sx, sy } from '../render.js?v=81e39cbc57a8';
+import { SIN, TOP } from '../level.js?v=81e39cbc57a8';
+import { LTW_UNITS, LTW_RULES, LTW_TECH } from '../data/ltw.js?v=81e39cbc57a8';
+import { Camera } from './camera.js?v=81e39cbc57a8';
+import { Gestures, isTouch, lastInput, clickWord } from './touch.js?v=81e39cbc57a8';
+import { LaneRenderer } from './lanes.js?v=81e39cbc57a8';
+import { WorldRenderer, worldPlan } from './world.js?v=81e39cbc57a8';
+import { mapOf, areaWord } from './maps.js?v=81e39cbc57a8';
+import { LtwHud, TECH_TAB, mapClock } from './hud.js?v=81e39cbc57a8';
+import { screen, hideScreen, screenShown, slotsFor, settingsLine, bindSettings } from './screens.js?v=81e39cbc57a8';
+import { LIGHT, pixelRatio } from '../device.js?v=81e39cbc57a8';
+import { LANE_PITCH, LANE_X0, LANE_X1, LANE_Y0, LANE_Y1, laneDY, laneOrder, techArea, PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, ordinal, short, botNamed } from './common.js?v=81e39cbc57a8';
 
 const $ = (id) => document.getElementById(id);
 const PAN = 1100;          // css px per second for the arrow keys and the screen edges
@@ -133,7 +133,7 @@ export class LtwMode {
     session.on('chat', (c) => {
       if (!this.active || !c) return;
       this.hud.chat(c);
-      if (c.slot === this.me && this.said.length) { const x = this.said.shift(), f = x.reply; x.reply = null; if (f) f(); }
+      if (c.slot === this.mySlot() && this.said.length) { const x = this.said.shift(), f = x.reply; x.reply = null; if (f) f(); }
     });
     document.body.classList.toggle('online', !!online);
     if (online) {
@@ -154,6 +154,9 @@ export class LtwMode {
   }
   // The hooks a mode on another map's rules (src/client/gemtd.js) changes: the map, its renderer and console, the
   // first words, the F2 jump, the menu's help.
+  mySlot() { return this.me; }                      // my seat (Tropical Tower Wars: this.me is my team)
+  seatOf(slot) { return this.world.players[slot]; }   // a seat's player
+  leaveNote() { return `If you leave, your ${this.areaWord} is out of the game.`; }
   mapIdOf(session) { return mapOf(session.world.map || (session.world.options && session.world.options.map)).id; }
   mapNameOf(mapId) { return mapOf(mapId).name; }
   rendererFor(mapId) {
@@ -317,7 +320,7 @@ export class LtwMode {
     this.inMenu = true;   // online there is no pause: Esc and F10 still close the menu
     screen({
       title: local ? 'Paused' : 'Menu', sub: `${this.isWorld ? this.mapName + ' · ' : ''}${local ? (this.practice ? 'Practice' : 'vs Computer') : `vs Players · Room ${on ? on.room : ''}`} · ${this.world.phase === 'prep' ? 'build phase' : mapClock(this.world)}`,
-      body: `${settingsLine()}${this.keysHelp(!local)}${on ? `<p class="ov-note" id="ov-quit-note">${on.isHost ? 'Your browser runs this match: if you leave, it ends for everyone.' : `If you leave, your ${this.areaWord} is out of the game. A dropped connection keeps your seat for ${LTW_RULES.reconnectGrace} seconds: open the invite link again to get back in.`}</p>` : ''}
+      body: `${settingsLine()}${this.keysHelp(!local)}${on ? `<p class="ov-note" id="ov-quit-note">${on.isHost ? 'Your browser runs this match: if you leave, it ends for everyone.' : `${this.leaveNote()} A dropped connection keeps your seat for ${LTW_RULES.reconnectGrace} seconds: open the invite link again to get back in.`}</p>` : ''}
         <div class="ov-actions">${local ? '<button class="wc-btn small" id="ov-restart">Restart</button>' : ''}<button class="wc-btn small" id="ov-quit">${quit}</button></div>`,
       primary: { label: 'Resume', run: () => this.resume() },
     });
@@ -689,9 +692,9 @@ export class LtwMode {
   }
   // The top bar's network line: ping to the host (the host itself plays over a local link) and the players connected.
   renderNet() {
-    const el = $('net-status'), n = this.netInfo, w = this.world, on = this.online;
+    const el = $('net-status'), n = this.netInfo, on = this.online;
     if (!el || !on) return;
-    const humans = (this.session.seats || []).filter(s => s.kind === 'human' && (s.connected || (w.players[s.slot] && w.players[s.slot].alive && !w.players[s.slot].kicked)));
+    const humans = (this.session.seats || []).filter(s => { const p = this.seatOf(s.slot); return s.kind === 'human' && (s.connected || (p && p.alive && !p.kicked)); });
     const peers = n ? n.peers : humans.filter(s => s.connected).length;
     const ping = on.isHost ? 'Host' : !n || n.ping === null ? '…' : n.host === false ? 'no answer' : `${n.ping} ms`;
     const cls = on.isHost || !n || n.ping === null ? '' : n.host === false || n.ping > 300 ? 'bad' : n.ping > 150 ? 'warn' : 'good';

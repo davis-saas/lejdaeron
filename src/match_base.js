@@ -5,7 +5,7 @@
 //
 // Deterministic: a fixed 1/60 s step and one seeded random generator (injectable) drive everything, so the same seed and
 // the same commands replay the same match.
-import { mulberry32 } from './rng.js?v=435e1b9c1d03';
+import { mulberry32 } from './rng.js?v=81e39cbc57a8';
 
 export const TPS = 60;                 // fixed ticks per second
 export const STEP = 1 / TPS;

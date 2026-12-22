@@ -1,6 +1,6 @@
 // Shared bits of the Line Tower Wars client: the stacked-lane layout, player colours and number formatting.
-import { SIN } from '../level.js?v=435e1b9c1d03';
-import { P } from '../render.js?v=435e1b9c1d03';
+import { SIN } from '../level.js?v=81e39cbc57a8';
+import { P } from '../render.js?v=81e39cbc57a8';
 
 // The lanes are 9 rows across (LTW_RULES.laneWidth, one more than the map's), as the lane art (manifest.lane) is drawn.
 export const LANE_PITCH = 13;                  // world rows per lane band: 2 border, 9 buildable (v 0-9), 2 border
@@ -14,6 +14,9 @@ export const PLAYER_HEX = { 1: '#ff0303', 2: '#0042ff', 3: '#1ce6b9', 4: '#54008
   8: '#e55bb0', 9: '#959697', 10: '#7ebff1', 11: '#106246' };
 export const PLAYER_TEXT = { 1: '#ff4a3a', 2: '#4f86ff', 3: '#3cf0c8', 4: '#b06bf0', 5: '#fffc4a', 6: '#ffa040', 7: '#48d838',
   8: '#f07cc4', 9: '#c0c2c4', 10: '#a6d6ff', 11: '#38b07a' };
+// Tropical Tower Wars' slots: the map's own colours (s__PlayColours), which differ in slot 4, its Green
+export const TTW_HEX = { ...PLAYER_HEX, 4: PLAYER_HEX[7] };
+export const TTW_TEXT = { ...PLAYER_TEXT, 4: PLAYER_TEXT[7] };
 export const DIFFICULTIES = ['easy', 'normal', 'hard', 'insane'];
 export const DIFF_NAME = { easy: 'Easy', normal: 'Normal', hard: 'Hard', insane: 'Insane' };
 // An online bot's name already says its difficulty ('Computer (Hard)'); vs Computer bots are named by colour.

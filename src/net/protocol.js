@@ -21,11 +21,14 @@
 //   [ARCADE]  the player's own Arcade lumber stock: u8 count, u8 bits (open, has next), [u32 next tick]
 //   [GEM]     Gem TD's own rules (START options.rules 'gemtd', in place of BOARD, TECH, SHOP and ARCADE): every player's
 //             round, level and Mine, written by src/net/gem.js (writeGemBlock; the bytes are described there)
+//   [OWN]     the same bit for Tropical Tower Wars' own rules (options.rules 'ttw'): the rounds, the two teams, every
+//             player's numbers and my team's purses, stock and buildings, written by src/net/ttw.js (writeTtwBlock)
 //   u8 lanes, per lane: u8 slot, u8 bits (TOWERS, CREEPS, TSTATS, EVENTS)
 //     [TOWERS] uv base version, uv version, uv n, n x tower, uv removed, removed x uv (id * 2 + destroyed)
 //              tower: uv id, uv def (index in towers), u8 c, u8 r, u8 bits (selling, building), [u8 building, u8 buildTotal] x 1/250 s,
 //                     [u8 sell delay x 1/250 s], num spent, uv hp (rounded up), uv maxHp, uv kills
-//                     (Gem TD's rules: src/net/gem.js writeGemTower, with the tower's round state)
+//                     (Gem TD's rules: src/net/gem.js writeGemTower, with the tower's round state; Tropical Tower Wars':
+//                     src/net/ttw.js writeTtwTower)
 //     [CREEPS] u8 ticks between this lane's updates, uv n, the lane's whole creep list sorted by id: uv id delta,
 //              u8 mask (NEW, ABS, DELTA, HP, FLAGS, TARGET)
 //              NEW: uv unit (index in units), u8 owner, num maxHp, u16 x, u16 y, u16 hp, uv flags   ABS: u16 x, u16 y
@@ -33,25 +36,30 @@
 //              id * 2 + 1)   (x, y in 1/64 tile; hp as a fraction of maxHp x 65535)
 //              A creep the client had that is missing from the list is gone.
 //     [TSTATS] uv n, n x (uv id, uv hp, uv kills): towers whose hit points or kills changed (same cadence as creeps)
-//              (Gem TD's rules: uv id, uv kills, uv mana, rounded)
+//              (Gem TD's rules: uv id, uv kills, uv mana, rounded; Tropical Tower Wars': uv id, uv kills)
 //     [EVENTS] uv n, n x (u8 ticks before the frame tick, u8 code, fields): the watched lane's combat events (Gem TD's
-//              rules: the player's own field's too, whichever is watched)
+//              rules: the player's own field's too, whichever is watched; Tropical Tower Wars': my team's half's)
+//   Under Tropical Tower Wars' rules the lanes are the two halves, their "slot" the team (1 or 2); the enemy's half is not
+//   sent while the map's fog masks it (src/net/ttw.js ttwHidden).
 //   [MEVENTS] str JSON: match events since the last frame, each with its tick
 // Seq numbers let a client spot a lost frame and ask for a FULL one (C.RESYNC).
 // Joining: HELLO { v, data, name, nonce, token | rejoin } -> WELCOME { you, token, phase, proof } or ERROR { fatal,
 // message, proof }; a player with a rejoin token first sends { rejoin: true } without it and gets PROOF { proof }, then
 // sends the token. Every proof is the host's signature for that nonce (src/net/auth.js).
-import { TOWERS } from '../data/towers.js?v=435e1b9c1d03';
-import { LTW_UNITS, LTW_SHOPS, LTW_TECH_ORDER, LTW_RULES } from '../data/ltw.js?v=435e1b9c1d03';
-import { MAP_SIG, MAP_IDS, isMapId } from '../maps.js?v=435e1b9c1d03';
-import { defKey } from '../defs.js?v=435e1b9c1d03';
-import { GEMTD_TOWER_DEFS, GEMTD_CREEP_DEFS, GEMTD_BOSS_DEFS, GEMTD_ROCK_DEF, GEMTD_RANDOM_GEM_DEF, GEMTD_MINER_DEF } from '../data/gemtd_defs.js?v=435e1b9c1d03';
-import { GEMTD_RULES, GEMTD_ABILITIES } from '../data/gemtd.js?v=435e1b9c1d03';
+import { TOWERS } from '../data/towers.js?v=81e39cbc57a8';
+import { LTW_UNITS, LTW_SHOPS, LTW_TECH_ORDER, LTW_RULES } from '../data/ltw.js?v=81e39cbc57a8';
+import { MAP_SIG, MAP_IDS, isMapId } from '../maps.js?v=81e39cbc57a8';
+import { defKey } from '../defs.js?v=81e39cbc57a8';
+import { GEMTD_TOWER_DEFS, GEMTD_CREEP_DEFS, GEMTD_BOSS_DEFS, GEMTD_ROCK_DEF, GEMTD_RANDOM_GEM_DEF, GEMTD_MINER_DEF } from '../data/gemtd_defs.js?v=81e39cbc57a8';
+import { GEMTD_RULES, GEMTD_ABILITIES } from '../data/gemtd.js?v=81e39cbc57a8';
+import { TTW_TOWER_DEFS, TTW_BLOCK_DEF, TTW_CREEP_DEFS, TTW_READY_RACES, TTW_ASSUMED } from '../data/ttw_defs.js?v=81e39cbc57a8';
+import { TTW_RULES, TTW_START, TTW_SHRINES, TTW_CONSTANTS, TTW_DAMAGE, TTW_MAP, TTW_AREAS, TTW_RECTS, TTW_ROUTES, TTW_SPAWNS, TTW_LINKS, TTW_TERRAIN } from '../data/ttw.js?v=81e39cbc57a8';
+import { TTW_RACES, TTW_RACE_UNITS, TTW_RESEARCHES, TTW_ABILITIES } from '../data/ttw_races.js?v=81e39cbc57a8';
 
-export const PROTO = 8;
+export const PROTO = 9;
 export const C = { HELLO: 1, LOBBY: 2, CMD: 3, WATCH: 4, PING: 5, RESYNC: 6, LEAVE: 7 };                  // client -> host
 export const H = { WELCOME: 16, LOBBY: 17, CHAT: 18, START: 19, FRAME: 20, RESULT: 21, PONG: 22, END: 23, ERROR: 24, PROOF: 25 };
-export const F = { FULL: 1, BOARD: 2, SHOP: 4, MEVENTS: 8, PHASE: 16, TECH: 32, ARCADE: 64, GEM: 128 };   // frame flags
+export const F = { FULL: 1, BOARD: 2, SHOP: 4, MEVENTS: 8, PHASE: 16, TECH: 32, ARCADE: 64, GEM: 128, OWN: 128 };   // frame flags (OWN: the block of a map's own rules)
 export const LB = { TOWERS: 1, CREEPS: 2, EVENTS: 4, TSTATS: 8 };                                        // lane block
 export const CM = { NEW: 1, ABS: 2, DELTA: 4, HP: 8, FLAGS: 16, TARGET: 32 };                            // creep mask
 // Creep flags: what the renderer needs from slow, stun, poison, aura and true sight, reincarnation, and which creep
@@ -95,10 +103,13 @@ export const LTW_NET_TABLES = makeTables({ towers: TOWERS, units: LTW_UNITS, sol
 export const GEM_NET_TABLES = makeTables({
   towers: { ...GEMTD_TOWER_DEFS, [GEMTD_ROCK_DEF.key]: GEMTD_ROCK_DEF, [GEMTD_RANDOM_GEM_DEF.key]: GEMTD_RANDOM_GEM_DEF },
   units: { ...GEMTD_CREEP_DEFS, ...GEMTD_BOSS_DEFS }, sold: [], tech: [] });
+// Tropical Tower Wars' own rules (TtwMatch, docs/PLAN-maps.md Phase 11): every tower of the playable races in its base
+// form (the replica works out a player's tech variants itself), a leaver's block, and every creep and boss (ttw:*).
+export const TTW_NET_TABLES = makeTables({ towers: { ...TTW_TOWER_DEFS, [TTW_BLOCK_DEF.key]: TTW_BLOCK_DEF }, units: TTW_CREEP_DEFS, sold: [], tech: [] });
 // Line Tower Wars' rules play on every map (src/modes.js) with its tables; a map's own rules (START's options.rules) bring
 // their own tables here (keyed by namespaced key, so they never collide with these).
 const MAP_TABLES = Object.freeze({ ltw: LTW_NET_TABLES, gemtd: LTW_NET_TABLES, ttw: LTW_NET_TABLES });
-const RULE_TABLES = Object.freeze({ gemtd: Object.freeze({ gemtd: GEM_NET_TABLES }) });
+const RULE_TABLES = Object.freeze({ gemtd: Object.freeze({ gemtd: GEM_NET_TABLES }), ttw: Object.freeze({ ttw: TTW_NET_TABLES }) });
 // The tables a match on `map` (START's options.map; undefined: the lane map) under `rules` (START's options.rules;
 // undefined: Line Tower Wars') is streamed with; null for a map or rule set this build can't stream.
 export function tablesFor(map = 'ltw', rules = 'ltw') {
@@ -123,9 +134,13 @@ const tablesSig = (T) => [T.towers.map(defKey).join(','), T.units.map(defKey).jo
 // code on the mirrored state) would disagree with what the host accepts.
 export const GEM_SIG = fnv(JSON.stringify([GEMTD_RULES, GEMTD_ABILITIES, GEMTD_TOWER_DEFS, GEMTD_CREEP_DEFS, GEMTD_BOSS_DEFS,
   GEMTD_ROCK_DEF, GEMTD_RANDOM_GEM_DEF, GEMTD_MINER_DEF]));
+// Tropical Tower Wars' numbers, for the same reason: its rules, start, shrines and constants, the island its halves are
+// built from, the playable races with every unit, research and ability, the adapted defs and the values assumed.
+export const TTW_SIG = fnv(JSON.stringify([TTW_RULES, TTW_START, TTW_SHRINES, TTW_CONSTANTS, TTW_DAMAGE, TTW_MAP, TTW_AREAS, TTW_RECTS, TTW_ROUTES, TTW_SPAWNS,
+  TTW_LINKS, TTW_TERRAIN, TTW_READY_RACES, TTW_RACES, TTW_RACE_UNITS, TTW_RESEARCHES, TTW_ABILITIES, TTW_TOWER_DEFS, TTW_BLOCK_DEF, TTW_CREEP_DEFS, TTW_ASSUMED]));
 export const DATA_SIG = fnv([PROTO, ...MAP_IDS.map(m => m + ':' + tablesSig(tablesFor(m))),
   ...Object.entries(RULE_TABLES).flatMap(([rules, maps]) => Object.keys(maps).map(m => rules + '/' + m + ':' + tablesSig(tablesFor(m, rules)))),
-  LTW_RULES.laneLength + 'x' + LTW_RULES.laneWidth, MAP_SIG, GEM_SIG].join('|'));
+  LTW_RULES.laneLength + 'x' + LTW_RULES.laneWidth, MAP_SIG, GEM_SIG, TTW_SIG].join('|'));
 
 const enc = new TextEncoder(), dec = new TextDecoder('utf-8', { fatal: false });
 

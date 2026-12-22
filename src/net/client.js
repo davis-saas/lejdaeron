@@ -8,14 +8,15 @@
 //   lobby.options { extra, prep, map, rules? }, lobby.maxPlayers, lobby.setOptions({ extra?, prep?, map?, rules? }) (host
 //   only: whether '-onextra' works in the match, the seconds of build phase before the shrines open, the map: 'ltw',
 //   'gemtd' or 'ttw' (src/maps.js; lobby.maxPlayers is its player count, and the host refuses to start with a seat past
-//   it), and the rules played on it: absent for Line Tower Wars', 'gemtd' for Gem TD's own on its map)
+//   it), and the rules played on it: absent for Line Tower Wars', 'gemtd' for Gem TD's own on its map, 'ttw' for Tropical
+//   Tower Wars' own on its map)
 //   session.kind, .me, .world, .command(op) -> Promise<{ ok, why }>, .tick(realDt), .on(type, fn), .close()
-import { Replica } from './replica.js?v=435e1b9c1d03';
-import { PREP_TIME, PREP_MAX } from '../match.js?v=435e1b9c1d03';
-import { isMapId, mapPlayers } from '../maps.js?v=435e1b9c1d03';
-import { newNonce, verify } from './auth.js?v=435e1b9c1d03';
-import * as P from './protocol.js?v=435e1b9c1d03';
-import * as CFG from './config.js?v=435e1b9c1d03';
+import { Replica } from './replica.js?v=81e39cbc57a8';
+import { PREP_TIME, PREP_MAX } from '../match.js?v=81e39cbc57a8';
+import { isMapId, mapPlayers } from '../maps.js?v=81e39cbc57a8';
+import { newNonce, verify } from './auth.js?v=81e39cbc57a8';
+import * as P from './protocol.js?v=81e39cbc57a8';
+import * as CFG from './config.js?v=81e39cbc57a8';
 
 const { C, H } = P;
 const LEAVE_LINGER = 500;   // ms the link stays open after a LEAVE, so the host gets it
@@ -255,7 +256,7 @@ export class Lobby extends Emitter {
         if (j.options && typeof j.options === 'object') {
           const map = isMapId(j.options.map) ? j.options.map : 'ltw';
           this.options = { extra: j.options.extra !== false, prep: P.isInt(j.options.prep, 0, PREP_MAX) ? j.options.prep : PREP_TIME, map };
-          if (j.options.rules === 'gemtd' && map === 'gemtd') this.options.rules = 'gemtd';
+          if (j.options.rules !== 'ltw' && P.tablesFor(map, j.options.rules) && j.options.rules) this.options.rules = j.options.rules;
           this.maxPlayers = mapPlayers(map);
         }
         this.seats = j.seats.map(s => ({ slot: s.slot, kind: s.kind, name: s.name, difficulty: s.difficulty, ready: !!s.ready,
@@ -349,7 +350,7 @@ export class OnlineSession extends Emitter {
   rejoined() {
     this.replica.synced = false;
     const w = this.replica.watching;
-    if (w !== this.me && this.world.lanes[w]) this.lobby.conn.bin(P.binMsg(C.WATCH).u8(w).finish());
+    if (w !== this.replica.home && this.world.lanes[w]) this.lobby.conn.bin(P.binMsg(C.WATCH).u8(w).finish());
     for (const [rid, p] of this.pending) { this.timers.clearTimeout(p.timer); p.resolve({ ok: null, why: null }); this.pending.delete(rid); }
   }
   // Match events as the world clock reaches them. Chat during the match is a match event (the host runs it through
@@ -361,7 +362,8 @@ export class OnlineSession extends Emitter {
       this.emit('chat', { slot: e.slot, name: p ? P.cleanName(p.name) : '', text: P.cleanChat(e.text) });
     } else if (e.type === 'over') this.ended({ reason: 'over', winner: e.winner ?? null, message: 'The game is over.' });
   }
-  // op: match.command's op, { type: 'chat', text } or { type: 'watch', slot }. Tower objects may be passed for ids
+  // op: match.command's op, { type: 'chat', text } or { type: 'watch', slot } (slot: the lane; Tropical Tower Wars: a team's
+  // half). Tower objects may be passed for ids
   // (tower, and towers for '-destroy').
   command(op) {
     if (!op || typeof op !== 'object') return Promise.resolve({ ok: false, why: 'Bad command.' });

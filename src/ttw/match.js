@@ -27,15 +27,15 @@
 // slots may pick one race; the map lets a race be picked once), training (force or forbid training mode) }.
 // Events: m.events (message, round, send, board, explode, lives, firstLeak, income, pick, unpick, build, upgrade, built,
 // sold, research, shrine, left, over, chat); m.fields[team].events (spawn, death, shot, impact, creepAttack, explode, expire, remove ...).
-import { MatchBase, TPS, STEP, ticksOf } from '../match_base.js?v=435e1b9c1d03';
-import { mulberry32 } from '../rng.js?v=435e1b9c1d03';
-import { TTW_RULES, TTW_START, TTW_SHRINES, TTW_MAP, TTW_AREAS, TTW_CONSTANTS } from '../data/ttw.js?v=435e1b9c1d03';
-import { TTW_BLOCK_DEF, creepDef, raceOf, towerDef, researchBonus, researchCost, builderFood } from '../data/ttw_defs.js?v=435e1b9c1d03';
-import { TTW_RACE_UNITS, TTW_RESEARCHES } from '../data/ttw_races.js?v=435e1b9c1d03';
-import { TtwField } from './field.js?v=435e1b9c1d03';
-import * as Races from './races.js?v=435e1b9c1d03';
-import * as Vault from './vault.js?v=435e1b9c1d03';
-import { tradeChat, setControl } from './trade.js?v=435e1b9c1d03';
+import { MatchBase, TPS, STEP, ticksOf } from '../match_base.js?v=81e39cbc57a8';
+import { mulberry32 } from '../rng.js?v=81e39cbc57a8';
+import { TTW_RULES, TTW_START, TTW_SHRINES, TTW_MAP, TTW_AREAS, TTW_CONSTANTS } from '../data/ttw.js?v=81e39cbc57a8';
+import { TTW_BLOCK_DEF, creepDef, raceOf, towerDef, researchBonus, researchCost, builderFood } from '../data/ttw_defs.js?v=81e39cbc57a8';
+import { TTW_RACE_UNITS, TTW_RESEARCHES } from '../data/ttw_races.js?v=81e39cbc57a8';
+import { TtwField } from './field.js?v=81e39cbc57a8';
+import * as Races from './races.js?v=81e39cbc57a8';
+import * as Vault from './vault.js?v=81e39cbc57a8';
+import { tradeChat, setControl } from './trade.js?v=81e39cbc57a8';
 
 export { TPS, STEP };
 const R = TTW_RULES, S = TTW_START;
@@ -145,6 +145,9 @@ export class TtwMatch extends MatchBase {
     const L = TTW_SHRINES[kind].levels[p.shrine[kind] - 1].sells;
     return this.training ? [...L, ...R.sending.training.shrines[kind].sells] : L;
   }
+  // The shrine ('creep' or 'boss') that sells p the unit now, or null. The list decides, not the unit's boss flag: the
+  // Creep Shrine sells the Atmodoz Arachnid, which the script flags as a boss (war3map.j 21538).
+  soldBy(p, unit) { return ['creep', 'boss'].find(kind => this.sells(p, kind).includes(unit)) || null; }
   // The shop stock of a sendable unit for player p (WC3 shop rules, docs/SPEC-ttw.md section 7, Stock): the start delay
   // counts from the shrine's (re)creation; then the stock is `initial` (0) and grows by one every replenish interval up
   // to the maximum; a purchase below the maximum keeps the running interval, one at the maximum starts it.
@@ -313,8 +316,8 @@ export class TtwMatch extends MatchBase {
   whyNotSend(slot, unit) {
     const p = this.players[slot], def = creepDef(unit);
     if (!def || def.kind === 'spawned') return 'No such unit.';
-    const kind = def.boss ? 'boss' : 'creep';
-    if (!this.sells(p, kind).includes(unit)) return 'Your shrine does not sell that.';
+    const kind = this.soldBy(p, unit);
+    if (!kind) return 'Your shrine does not sell that.';
     if (this.stockNow(p, def, kind) < 1) return 'None in stock.';
     if (p.gold < def.gold) return 'Not enough gold.';
     if (p.lumber < def.limit) return 'Not enough lumber.';
@@ -323,7 +326,7 @@ export class TtwMatch extends MatchBase {
   send(slot, unit) {
     const why = this.whyNotSend(slot, unit);
     if (why) return fail(why);
-    const p = this.players[slot], def = creepDef(unit), kind = def.boss ? 'boss' : 'creep';
+    const p = this.players[slot], def = creepDef(unit);
     const s = p.stock.get(unit);
     if (s.count >= def.stock.max) s.next = this.time + def.stock.replenish;
     s.count--;
@@ -407,7 +410,8 @@ export class TtwMatch extends MatchBase {
     Races.refreshTech(this, p, true);
     this.emit({ type: 'research', slot: p.slot, id, level });
   }
-  // Chat: the mode line (the first 15 s), the race commands, trading and -share (src/ttw/trade.js), -or; any other line
+  // Chat: the mode line (the first 15 s), the race commands, trading and -share (src/ttw/trade.js), -or, the lists of
+  // -income, -value and -ct; any other line
   // is said to everyone. Every trigger a line matches runs (the map's chat events are independent).
   chat(slot, op) {
     const text = typeof op.text === 'string' ? op.text.slice(0, 255) : '';
@@ -439,7 +443,24 @@ export class TtwMatch extends MatchBase {
       p.opened = true; p.income = Math.floor(p.income * R.access.open.income);
       this.message(slot, `Region opened, ${Math.round((1 - R.access.open.income) * 100)}% income lost!`);
     }
+    for (const [figure, L] of Object.entries(R.statLists)) if (L.commands.includes(cmd)) this.statList(slot, figure, L);
     return out;
+  }
+  // -income / -i, -value / -v, -creep time / -ct (TTW_RULES.statLists): to the speaker, every playing slot's figure in
+  // slot order, a blank line between the teams; -income adds which team earns more together. One message of several
+  // lines, so a screen shows the list whole; `rows`: the slot each line is about, 0 for none (the map writes its name in
+  // its colour).
+  statList(slot, figure, L) {
+    const lines = [], rows = [];
+    for (const t of [1, 2]) {
+      if (t === 2) { lines.push(' '); rows.push(0); }
+      for (const s of this.playingIn(t)) { lines.push(`${this.players[s].name}: ${this.players[s][figure]}`); rows.push(s); }
+    }
+    if (L.higher) {
+      const [a, b] = [1, 2].map(t => this.playingIn(t).reduce((n, s) => n + this.players[s][figure], 0));
+      lines.push(a === b ? L.same : this.teams[a > b ? 1 : 2].name + L.higher); rows.push(0);
+    }
+    this.emit({ type: 'message', to: slot, text: lines.join('\n'), duration: L.duration, rows });
   }
   // One run of parseModeString (war3map.j 9154-9281) and its FinalizeModes: the codes set their flags (-ar and -rm
   // exclude each other); when any flag is set the line "<name> has activated: <every set mode, in the map's order>" is
@@ -469,6 +490,9 @@ export class TtwMatch extends MatchBase {
   }
 
   // ---------- leaving ----------
+  // Nobody leaves or comes back once the match is over (online: the result stands).
+  leave(slot, opts) { return this.phase === 'over' ? false : super.leave(slot, opts); }
+  rejoin(slot) { return this.phase === 'over' ? false : super.rejoin(slot); }
   // Once the grace is over the leaver stops playing (TTW_RULES.leavers): their towers become value-0 blocks that keep the
   // maze, the towers' sell values are split among the teammate slots (empty ones included, their share is lost), each
   // teammate slot gets +30 food, control is shared both ways with every teammate (they may sell the blocks, for the

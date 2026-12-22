@@ -5,17 +5,17 @@
 // docs/SPEC-client.md lists, so it works the same on a live Match and on an online replica.
 // The build phase (docs/SPEC-ltw.md): a timer window counts down to the shrines opening, the Send and Arcade buttons say
 // why they wait, and every clock the console shows is the map's (match time minus the build phase).
-import { UI, ARMOR_NAME, ATK_NAME, kindName, specials, mapNote, placeTip, cardTipRect, keepLine } from '../ui.js?v=435e1b9c1d03';
-import { TOWERS, BUILD_ROOTS } from '../data/towers.js?v=435e1b9c1d03';
-import { LTW_UNITS, LTW_SHOPS, LTW_TECH, LTW_TECH_ORDER, LTW_TOWER_STATS, LTW_CHAT, LTW_CREEP_FIX, LTW_MESSAGES, LTW_RULES } from '../data/ltw.js?v=435e1b9c1d03';
-import { unitSpeed, missingTech, requiresText, techName, LANE_ROWS } from '../lane.js?v=435e1b9c1d03';
-import { TPS, prepWhy } from '../match.js?v=435e1b9c1d03';
-import { P, sx, sy } from '../render.js?v=435e1b9c1d03';
-import { laneDY, PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, clock, short, signed, botNamed } from './common.js?v=435e1b9c1d03';
-import { tipButton, heldClick, clickWord, phone } from './touch.js?v=435e1b9c1d03';
-import { src } from '../assets.js?v=435e1b9c1d03';
-import { pixelRatio } from '../device.js?v=435e1b9c1d03';
-import { artKey } from '../defs.js?v=435e1b9c1d03';
+import { UI, ARMOR_NAME, ATK_NAME, kindName, specials, mapNote, placeTip, cardTipRect, keepLine } from '../ui.js?v=81e39cbc57a8';
+import { TOWERS, BUILD_ROOTS } from '../data/towers.js?v=81e39cbc57a8';
+import { LTW_UNITS, LTW_SHOPS, LTW_TECH, LTW_TECH_ORDER, LTW_TOWER_STATS, LTW_CHAT, LTW_CREEP_FIX, LTW_MESSAGES, LTW_RULES } from '../data/ltw.js?v=81e39cbc57a8';
+import { unitSpeed, missingTech, requiresText, techName, LANE_ROWS } from '../lane.js?v=81e39cbc57a8';
+import { TPS, prepWhy } from '../match.js?v=81e39cbc57a8';
+import { P, sx, sy } from '../render.js?v=81e39cbc57a8';
+import { laneDY, PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, clock, short, signed, botNamed } from './common.js?v=81e39cbc57a8';
+import { tipButton, heldClick, clickWord, phone } from './touch.js?v=81e39cbc57a8';
+import { src } from '../assets.js?v=81e39cbc57a8';
+import { pixelRatio } from '../device.js?v=81e39cbc57a8';
+import { artKey } from '../defs.js?v=81e39cbc57a8';
 
 const $ = (id) => document.getElementById(id);
 export const GRID_KEYS = ['Q', 'W', 'E', 'R', 'A', 'S', 'D', 'F', 'Z', 'X', 'C', 'V'];
@@ -728,10 +728,11 @@ export class LtwHud extends UI {
     clearTimeout(d.fade); d.style.opacity = '';
     d.fade = setTimeout(() => { d.style.opacity = '0'; d.fade = setTimeout(() => d.remove(), 1000); }, ms);
   }
+  colorOf(slot) { return PLAYER_TEXT[slot]; }   // (Tropical Tower Wars has its own slot colours)
   // A chat line, as WC3 shows it: the speaker's name in their colour, then the text.
   chat({ slot, name, text }) {
     const w = this.mode.world, nm = name || (w.players[slot] ? w.players[slot].name : '?');
-    this.message(`<b style="color:${PLAYER_TEXT[slot] || '#fff'}">${esc(nm)}:</b> <span class="say">${esc(text)}</span>`, '#fff', 'chat');
+    this.message(`<b style="color:${this.colorOf(slot) || '#fff'}">${esc(nm)}:</b> <span class="say">${esc(text)}</span>`, '#fff', 'chat');
   }
   // '-help': the map points at its quest menu; here the chat commands are listed instead.
   help(life = 10) {

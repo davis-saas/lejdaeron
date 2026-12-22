@@ -3,11 +3,11 @@
 // in index.html (#overlay: crest, h1, .ov-sub, #ov-body and #ov-foot with the main #ov-btn). The body scrolls when the
 // window is too short for it; the dialog's own buttons stay in view under it. On the menu screens the arrow keys move
 // between the cards and the mode buttons, Enter presses the one in focus and Esc goes back.
-import { PLAYER_HEX, PLAYER_TEXT, DIFFICULTIES, DIFF_NAME } from './common.js?v=435e1b9c1d03';
-import { LTW_COLORS, LTW_RULES } from '../data/ltw.js?v=435e1b9c1d03';
-import { LIGHT, capped, setCapped } from '../device.js?v=435e1b9c1d03';
-import { appHint, bindAppHint } from './app.js?v=435e1b9c1d03';
-import { MAPS, MAP, playable, previewUrl, areaWord } from './maps.js?v=435e1b9c1d03';
+import { PLAYER_HEX, PLAYER_TEXT, DIFFICULTIES, DIFF_NAME } from './common.js?v=81e39cbc57a8';
+import { LTW_COLORS, LTW_RULES } from '../data/ltw.js?v=81e39cbc57a8';
+import { LIGHT, capped, setCapped } from '../device.js?v=81e39cbc57a8';
+import { appHint, bindAppHint } from './app.js?v=81e39cbc57a8';
+import { MAPS, MAP, playable, previewUrl, areaWord } from './maps.js?v=81e39cbc57a8';
 
 const $ = (id) => document.getElementById(id);
 const box = () => document.querySelector('.ov-box');

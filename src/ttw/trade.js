@@ -6,7 +6,7 @@
 //
 // What a granted control allows here: the controller may give the owner's commands (op.as = owner's slot: build,
 // upgrade, sell, cancel, send, upgradeShrine, research, vault, moveBuilder), paid by the owner as WC3's shared units are.
-import { TTW_MAP } from '../data/ttw.js?v=435e1b9c1d03';
+import { TTW_MAP } from '../data/ttw.js?v=81e39cbc57a8';
 
 const CREEP_SLOTS = (s) => s >= 7 && s <= 12;
 const nameOf = (m, s) => (m.players[s] ? m.players[s].name : s >= 1 && s <= 6 ? TTW_MAP.players[s - 1].color : 'Neutral');

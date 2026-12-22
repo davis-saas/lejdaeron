@@ -8,15 +8,16 @@
 //       lines: [text], def (the icon: a tower or creep def), race (a race's pick), glyph, badge, cost, lumber, why, poor,
 //       off, on, op (the session command) | local ('place', 'pickScreen', 'keep', 'move', 'cancel') }
 //   view: { tab: TTW_TABS id, sel: { o: tower } | null (the match's own tower object), placing: def | MOVE | null, keep }
+//     (a teammate's tower whose owner shares control with you shows the owner's buttons, op.as: the owner)
 //   ttwTabs(m), boardModel(m, slot), titleLine(m), nextRoundIn(m), modeLine(m, slot)
 // The cells take the map's places: a button the map gives a hotkey sits on that key's cell (WC3's grid hotkeys are
 // the buttons' places), the rest fill the free cells in the map's order.
-import { TTW_RULES, TTW_SHRINES, TTW_MAP, TTW_ARMOR_NAMES } from '../data/ttw.js?v=435e1b9c1d03';
-import { TTW_RACE_UNITS, TTW_RACES, TTW_RESEARCHES, TTW_ABILITIES, TTW_SHOP_HOTKEYS } from '../data/ttw_races.js?v=435e1b9c1d03';
-import { TTW_READY_RACES, towerDef, creepDef, raceOf, researchCost } from '../data/ttw_defs.js?v=435e1b9c1d03';
-import { whyNotUpgrade, whyNotRequired, countOf, onShrine, swapOffer } from '../ttw/races.js?v=435e1b9c1d03';
-import { VAULT, EXPOSE } from '../ttw/vault.js?v=435e1b9c1d03';
-import { TPS } from '../match_base.js?v=435e1b9c1d03';
+import { TTW_RULES, TTW_SHRINES, TTW_MAP, TTW_ARMOR_NAMES } from '../data/ttw.js?v=81e39cbc57a8';
+import { TTW_RACE_UNITS, TTW_RACES, TTW_RESEARCHES, TTW_ABILITIES, TTW_SHOP_HOTKEYS } from '../data/ttw_races.js?v=81e39cbc57a8';
+import { TTW_READY_RACES, towerDef, creepDef, raceOf, researchCost } from '../data/ttw_defs.js?v=81e39cbc57a8';
+import { whyNotUpgrade, whyNotRequired, countOf, onShrine, swapOffer } from '../ttw/races.js?v=81e39cbc57a8';
+import { VAULT, EXPOSE } from '../ttw/vault.js?v=81e39cbc57a8';
+import { TPS } from '../match_base.js?v=81e39cbc57a8';
 
 const R = TTW_RULES, P = R.pick;
 export const CARD_KEYS = ['Q', 'W', 'E', 'R', 'A', 'S', 'D', 'F', 'Z', 'X', 'C', 'V'];
@@ -127,6 +128,12 @@ function sendCell(m, slot, s) {
     badge: String(s.stock), why, op: { type: 'send', unit: s.id } });
 }
 
+// Whether slot's player may give orders to tower t: its owner, or a teammate who was given control (-share, or a leaver's
+// blocks: src/ttw/trade.js).
+export function commands(m, slot, t) {
+  const o = m.players[t.owner];
+  return t.owner === slot || !!(o && o.team === m.players[slot].team && o.control.has(slot));
+}
 export function ttwCard(m, slot, view) {
   const p = m.players[slot];
   if (!p) return new Array(12).fill(null);
@@ -147,8 +154,14 @@ export function ttwCard(m, slot, view) {
     return grid(list);
   }
   if (over) return grid(list);
-  const t = view.sel && view.sel.o && view.sel.o.def && view.sel.o.owner === slot && !view.sel.o.removed ? view.sel.o : null;
-  if (t) return grid(towerCells(m, slot, t));
+  const t = view.sel && view.sel.o && view.sel.o.def && !view.sel.o.removed && commands(m, slot, view.sel.o) ? view.sel.o : null;
+  if (t) {
+    const cells = towerCells(m, t.owner, t), o = m.players[t.owner];
+    if (t.owner === slot) return grid(cells);
+    // the owner's orders, paid by the owner; a leaver's towers can only be sold (TtwMatch.command)
+    for (const c of cells) { c.op = { ...c.op, as: t.owner }; c.lines = [...c.lines, `For ${o.name}.`]; }
+    return grid(cells.filter(c => o.playing || c.op.type === 'sell' || c.op.type === 'cancel'));
+  }
   const tab = view.tab;
   if (tab === 'builder') {
     if (p.awaitingSwap) {

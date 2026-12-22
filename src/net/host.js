@@ -21,15 +21,21 @@
 // fields), with Gem TD's towers and the GEM block (every player's round, level and Mine, src/net/gem.js) in place of the
 // board, tech, shop and Arcade blocks; the player's own field's events come whichever field is watched, and the fields'
 // towers are swept for changes before every frame (the round changes towers in place).
-import { STEP, TPS, PREP_TIME, PREP_MAX } from '../match.js?v=435e1b9c1d03';
-import { createMatch, createBot, rulesFor } from '../modes.js?v=435e1b9c1d03';
-import { LTW_COLORS, LTW_RULES } from '../data/ltw.js?v=435e1b9c1d03';
-import { isMapId, mapPlayers, MAP_NAMES } from '../maps.js?v=435e1b9c1d03';
-import * as P from './protocol.js?v=435e1b9c1d03';
-import { defKey } from '../defs.js?v=435e1b9c1d03';
-import * as CFG from './config.js?v=435e1b9c1d03';
-import { NONCE_RE } from './auth.js?v=435e1b9c1d03';
-import { gemTowerSig, writeGemTower, gemTowerStat, writeGemBlock } from './gem.js?v=435e1b9c1d03';
+// Tropical Tower Wars' own rules (rules: 'ttw' on its map; Phase 11): the lanes are the two halves by team (laneIds), a
+// player's home lane is their team's half (homeOf), whose events always come; the OWN block (the rounds, the teams, the
+// players, src/net/ttw.js) is in place of the board's, and the enemy's half goes out only while no fog masks it.
+import { STEP, TPS, PREP_TIME, PREP_MAX } from '../match.js?v=81e39cbc57a8';
+import { createMatch, createBot, rulesFor } from '../modes.js?v=81e39cbc57a8';
+import { LTW_COLORS, LTW_RULES } from '../data/ltw.js?v=81e39cbc57a8';
+import { isMapId, mapPlayers, MAP_NAMES } from '../maps.js?v=81e39cbc57a8';
+import * as P from './protocol.js?v=81e39cbc57a8';
+import { defKey } from '../defs.js?v=81e39cbc57a8';
+import * as CFG from './config.js?v=81e39cbc57a8';
+import { NONCE_RE } from './auth.js?v=81e39cbc57a8';
+import { gemTowerSig, writeGemTower, gemTowerStat, writeGemBlock } from './gem.js?v=81e39cbc57a8';
+import { ttwTowerSig, writeTtwTower, writeTtwBlock, ttwHidden, packTtwEvent, ttwEventFor } from './ttw.js?v=81e39cbc57a8';
+import { TTW_MAP } from '../data/ttw.js?v=81e39cbc57a8';
+import { TTW_DIFFICULTY } from '../ttw/bot.js?v=81e39cbc57a8';
 
 const { C, H, F, LB, CM, CF, EV } = P;
 export const LOCAL = 'local';
@@ -40,7 +46,7 @@ const DIFFS = ['easy', 'normal', 'hard', 'insane'];
 const KINDS = ['open', 'closed', 'human', 'bot'];
 const MAX_PICK = 400;                   // towers one '-destroy' may name (a lane has 320 tiles)
 // what a command result may carry back, by type (match.command's results; anything else stays on the host)
-const RESULT_NUMBERS = ['tower', 'to', 'n', 'income', 'gold', 'wisps', 'lumber', 'doneAt', 'destroyed', 'bonus'];
+const RESULT_NUMBERS = ['tower', 'to', 'n', 'income', 'gold', 'wisps', 'lumber', 'doneAt', 'destroyed', 'bonus', 'time', 'copies', 'amount'];
 const botName = (d) => 'Computer (' + d[0].toUpperCase() + d.slice(1) + ')';
 const BOT_NAME = /^computer\s*\(/i;   // a player's name may not look like one of these
 const BANNED = 'You were removed from this game.';
@@ -73,7 +79,8 @@ export class HostCore {
     Object.assign(this.seats[1], { kind: 'human', name: P.cleanName(hostName) || 'Host', ready: true });
     // lobby options, passed to the Match: extra ('-onextra' works), prep (seconds of build phase), map (the layout id:
     // 'ltw', 'gemtd' or 'ttw', docs/SPEC-ltw.md Map layouts) and, for a map's own rules, rules ('gemtd': Gem TD's own
-    // game on its map; absent: Line Tower Wars', so a Line Tower Wars match gets its options exactly as before)
+    // game on its map; 'ttw': Tropical Tower Wars'; absent: Line Tower Wars', so a Line Tower Wars match gets its options
+    // exactly as before)
     this.options = { extra: LTW_RULES.extra, prep: PREP_TIME, map: 'ltw' };
     this.match = null; this.bots = []; this.t0 = null; this.done = 0;
     this.lanes = {};                     // per lane: event log, tower versions
@@ -285,12 +292,15 @@ export class HostCore {
     }
     this.openSeat(seat);
     seat.kind = kind;
-    if (kind === 'bot') { seat.difficulty = DIFFS.includes(difficulty) ? difficulty : 'normal'; seat.name = botName(seat.difficulty); }
+    if (kind === 'bot') this.setBot(seat, this.difficulties().includes(difficulty) ? difficulty : 'normal');
     this.lobbyChanged();
   }
+  // What a computer player can be under the lobby's rules (Tropical Tower Wars has its own computer player).
+  difficulties() { return this.options.rules === 'ttw' ? Object.keys(TTW_DIFFICULTY) : DIFFS; }
+  setBot(seat, difficulty) { seat.difficulty = difficulty; seat.name = botName(difficulty); }
   // Each option is optional: extra a boolean, prep whole seconds from 0 to PREP_MAX (no lobby screen offers it yet), map
   // a map id (src/maps.js MAP_IDS; seats past its player count must be emptied before the start), rules a rule set
-  // played on the map ('ltw' or 'gemtd', src/modes.js). A new map without rules keeps the rules only if they are
+  // played on the map ('ltw', 'gemtd' or 'ttw', src/modes.js). A new map without rules keeps the rules only if they are
   // played on it.
   setOptions({ extra, prep, map, rules }) {
     if (this.phase !== 'lobby') return;
@@ -302,6 +312,7 @@ export class HostCore {
     if (okMap) this.options.map = map;
     const want = okRules ? rules : this.options.rules;
     if (want && want !== 'ltw' && playedOn(this.options.map, want)) this.options.rules = want; else delete this.options.rules;
+    for (const s of this.seats) if (s && s.kind === 'bot' && !this.difficulties().includes(s.difficulty)) this.setBot(s, this.difficulties().at(-1));
     this.lobbyChanged();
   }
   kickSlot(slot) {
@@ -357,8 +368,11 @@ export class HostCore {
     if (!text) return { ok: false, why: 'Nothing to say.' };
     if (!p.local && !take(p.chat, this.now)) return { ok: false, why: TOO_FAST };
     if (this.match && this.phase === 'playing' && p.stream) {
-      const r = this.match.command(p.seat, picked({ type: 'chat', text }, op));
-      if (r.ok) return result(r);
+      const line = picked({ type: 'chat', text }, op);
+      if (this.ttw && P.isInt(op.select, 0, 12)) line.select = op.select;   // the owner of the speaker's selected unit (-gg, -share)
+      const r = this.match.command(p.seat, line);
+      // (Tropical Tower Wars says every line to everyone before it runs it, so a refused '-gg' has been heard already)
+      if (r.ok || (this.ttw && this.match.phase !== 'over')) return result(r);
     }
     this.say(p, text, 'game');
     return { ok: true, why: null, command: null };
@@ -395,37 +409,50 @@ export class HostCore {
     if (!P.tablesFor(this.options.map, this.options.rules)) return fail('These rules cannot be played online yet.');
     // (Gem TD's own rules take only the map and the rules: their modes, '-maze' and '-extra', start on as in the map and
     // each player toggles them by chat; the lobby's extra and prep are Line Tower Wars' own)
-    const options = this.options.rules === 'gemtd' ? { map: this.options.map, rules: 'gemtd' } : this.options;
+    // (Tropical Tower Wars' own rules too: Red's mode line sets their modes in the first seconds of the match)
+    const own = this.options.rules && this.options.rules !== 'ltw' ? this.options.rules : null;
+    if (own === 'ttw') {   // a team with nobody playing loses at once (Check_All)
+      const empty = [1, 2].find(t => !TTW_MAP.teams[t].players.some(a => seats.some(s => s.slot === a + 1)));
+      if (empty) return fail(`${TTW_MAP.teams[empty].name} has no player. Each team needs at least one.`);
+    }
+    const options = own ? { map: this.options.map, rules: own } : this.options;
     this.match = createMatch(this.options.map, { slots, seed, options });
     this.net = P.tablesFor(this.match.map, this.match.options.rules);   // the index tables this map's frames use (the replica picks the same from START)
     this.gem = this.match.options.rules === 'gemtd';                    // Gem TD's own rules: the GEM block and Gem TD towers
+    this.ttw = this.match.options.rules === 'ttw';                      // Tropical Tower Wars': the OWN block, the halves as lanes
+    this.towerSig = this.gem ? gemTowerSig : this.ttw ? ttwTowerSig : towerSig;
+    this.laneIds = this.ttw ? [1, 2] : this.match.ring;                 // the lanes streamed: every seat's, or the two halves
     this.bots = slots.filter(s => s.kind === 'bot').map(s => createBot(this.match, s.slot, s.difficulty));
     this.phase = 'playing'; this.t0 = null; this.done = 0;
-    for (const s of this.match.ring) this.lanes[s] = { log: [], seq: 0, ver: 0, mark: new Map(), removed: [], trimmed: 0, sig: new Map() };
+    for (const s of this.laneIds) this.lanes[s] = { log: [], seq: 0, ver: 0, mark: new Map(), removed: [], trimmed: 0, sig: new Map() };
     for (const s of this.seats) if (s && s.kind === 'open') s.kind = 'closed';
     this.lobbyChanged();
     for (const p of this.peers.values()) if (p.hello && !p.ignored && p.seat) this.startStream(p, false);
   }
   startStream(p, rejoin) {
-    const m = this.match, slot = p.seat;
+    const m = this.match, slot = p.seat, home = this.homeOf(slot);
     const players = m.ring.map(s => { const q = m.players[s]; return { slot: s, name: q.name, color: q.color, kind: q.kind, difficulty: q.difficulty }; });
-    const layouts = Object.fromEntries(m.ring.map(s => [s, m.layouts[s].id]));
+    const layouts = Object.fromEntries(this.laneIds.map(s => [s, (this.ttw ? m.fields[s].geo.layout : m.layouts[s]).id]));
     this.json(p.id, H.START, { you: slot, ring: m.ring, players, seed: m.seed, options: { ...m.options }, layouts, rejoin });
     const lanes = {};
-    for (const s of m.ring) lanes[s] = { ...laneState(), ev: this.lanes[s].seq };
-    // a stream that starts after the end still gets the end's own match events (the final ranking, 'over'): the page
-    // takes the ranking and its end from them, not from the full frame
+    for (const s of this.laneIds) lanes[s] = { ...laneState(), ev: this.lanes[s].seq };
+    // a stream that starts after the end still gets the end's own match events (the final ranking or the winning team,
+    // 'over'): the page takes the ranking and its end from them, not from the full frame
     let mev = this.mseq;
-    if (m.phase === 'over') for (let i = this.mlog.length - 1; i >= 0; i--) if (this.mlog[i].e.type === 'ranking') { mev = this.mlog[i].seq - 1; break; }
-    p.stream = { slot, watch: m.players[slot] ? slot : m.ring[0], seq: 0, full: true, lastFull: -1e9, lanes, board: {}, tech: {},
+    if (m.phase === 'over') for (let i = this.mlog.length - 1; i >= 0; i--) if (this.mlog[i].e.type === (this.ttw ? 'won' : 'ranking')) { mev = this.mlog[i].seq - 1; break; }
+    p.stream = { slot, home, watch: this.match.lanes[home] ? home : this.laneIds[0], seq: 0, full: true, lastFull: -1e9, lanes, board: {}, tech: {},
       shop: [], arcade: null, mev, phase: null, results: p.stream ? p.stream.results : [], next: 0, bytes: 0 };
   }
+  // The lane a seat calls its own: its slot's, or its team's half (Tropical Tower Wars).
+  homeOf(slot) { const q = this.ttw ? this.match.players[slot] : null; return q ? q.team : slot; }
+  // Whether a lane's events go to this stream whichever is watched: Gem TD's own field, my team's half.
+  ownEvents(st, s) { return (this.gem || this.ttw) && s === st.home; }
   watch(p, slot) {
     const st = p.stream;
-    if (!st || !this.match || !this.match.players[slot] || st.watch === slot) return;
+    if (!st || !this.match || !st.lanes[slot] || st.watch === slot) return;
     st.watch = slot;
     const cs = st.lanes[slot];
-    if (!(this.gem && slot === st.slot)) cs.ev = this.lanes[slot].seq;   // (Gem TD: the own field's events never stopped)
+    if (!this.ownEvents(st, slot)) cs.ev = this.lanes[slot].seq;   // (an own field's events never stopped)
     cs.due = 0;
   }
   // A game command: rebuilt from known fields only, then validated by the match itself.
@@ -438,7 +465,7 @@ export class HostCore {
     // over the command budget: refused, but not held against the player (holding a send key runs into it; a real flood
     // trips the message limit)
     if (!p.local && !take(p.cmd, this.now)) return reply({ ok: false, why: 'Too many commands.' });
-    const clean = this.gem ? gemCommand(op) : ltwCommand(op);
+    const clean = this.gem ? gemCommand(op) : this.ttw ? ttwCommand(op) : ltwCommand(op);
     if (!clean) { this.strike(p, 'bad command'); return reply({ ok: false, why: 'Unknown command.' }); }
     reply(result(this.match.command(p.seat, clean)));
   }
@@ -490,20 +517,20 @@ export class HostCore {
   // Moves this tick's events into the logs and tracks tower changes, then clears them (bots have already ticked).
   harvest() {
     const m = this.match, tick = m.ticks;
-    for (const s of m.ring) {
+    for (const s of this.laneIds) {
       const lane = m.lanes[s], L = this.lanes[s];
       for (const e of lane.events) {
         L.log.push({ seq: ++L.seq, tick, e });
         const t = e.tower;
         if (t) {
           if (e.type === 'build' || e.type === 'upgrade' || e.type === 'selling') this.touch(L, t);
-          else if (e.type === 'sell' || e.type === 'remove') this.gone(L, t.id, !!t.destroyed);
+          else if (e.type === 'sell' || e.type === 'remove') this.gone(L, t.id, !!t.destroyed || e.why === 'explosion');
         }
       }
       if (L.log.length && L.log[0].tick < tick - EVENT_KEEP) { let k = 0; while (k < L.log.length && L.log[k].tick < tick - EVENT_KEEP) k++; L.log.splice(0, k); }
     }
     for (const e of m.events) {
-      this.mlog.push({ seq: ++this.mseq, tick: Math.round(e.t * TPS), e });
+      this.mlog.push({ seq: ++this.mseq, tick: Math.round(e.t * TPS), e: this.ttw ? packTtwEvent(e) : e });
       if (e.type === 'kicked') this.kicked(e.slot);
     }
     if (this.mlog.length > 2000) this.mlog.splice(0, this.mlog.length - 1000);
@@ -524,19 +551,20 @@ export class HostCore {
     }
     this.lobbyChanged();
   }
-  touch(L, t, sig = this.gem ? gemTowerSig(t) : towerSig(t)) { L.mark.set(t.id, ++L.ver); L.sig.set(t.id, sig); }
+  touch(L, t, sig = this.towerSig(t)) { L.mark.set(t.id, ++L.ver); L.sig.set(t.id, sig); }
   gone(L, id, destroyed = false) {
     if (!L.mark.delete(id)) return;
     L.sig.delete(id);
     L.removed.push({ id, ver: ++L.ver, destroyed });
     if (L.removed.length > 600) L.trimmed = L.removed.splice(0, 300).pop().ver;
   }
-  // Gem TD: every field's towers against what was last announced (the round changes towers in place), before a frame.
-  sweepGem() {
-    for (const s of this.match.ring) {
+  // Gem TD and Tropical Tower Wars: every field's towers against what was last announced (their rules change towers in
+  // place), before a frame.
+  sweepOwn() {
+    for (const s of this.laneIds) {
       const lane = this.match.lanes[s], L = this.lanes[s];
       for (const t of lane.towers) {
-        const sig = gemTowerSig(t);
+        const sig = this.towerSig(t);
         if (L.sig.get(t.id) !== sig) this.touch(L, t, sig);
       }
       // every standing tower is marked now, so more marks than towers means some are gone
@@ -547,7 +575,7 @@ export class HostCore {
     }
   }
   sweep() {
-    if (this.gem) return this.sweepGem();
+    if (this.gem || this.ttw) return this.sweepOwn();
     for (const s of this.match.ring) {
       const lane = this.match.lanes[s], L = this.lanes[s], seen = new Set();
       for (const t of lane.towers) { seen.add(t.id); if (L.sig.get(t.id) !== towerSig(t)) this.touch(L, t); }
@@ -567,7 +595,7 @@ export class HostCore {
   stream() {
     const tick = this.match.ticks;
     const due = st => st.full || st.results.length || tick >= st.next || this.unsentEnd(st);
-    if (this.gem && [...this.peers.values()].some(p => p.stream && !p.ignored && due(p.stream))) this.sweepGem();
+    if ((this.gem || this.ttw) && [...this.peers.values()].some(p => p.stream && !p.ignored && due(p.stream))) this.sweepOwn();
     for (const p of this.peers.values()) {
       const st = p.stream;
       if (!st || p.ignored) continue;
@@ -589,7 +617,7 @@ export class HostCore {
     const flagsAt = w.pos(); w.u8(0);
     w.uv(st.seq + 1).u32(tick);
     let flags = full ? F.FULL : 0, any = full;
-    if (full) { st.board = {}; st.tech = {}; st.shop = []; st.arcade = null; st.gem = null; st.lastFull = this.now; for (const s of m.ring) Object.assign(st.lanes[s], laneState()); }
+    if (full) { st.board = {}; st.tech = {}; st.shop = []; st.arcade = null; st.gem = null; st.own = null; st.lastFull = this.now; for (const s of this.laneIds) Object.assign(st.lanes[s], laneState()); }
     const x = m.extra || NO_EXTRA, phase = this.phaseSig(m);
     if (full || st.phase !== phase) {
       flags |= F.PHASE; any = true;
@@ -597,17 +625,19 @@ export class HostCore {
       st.phase = phase;
     }
     if (this.gem) { if (writeGemBlock(w, st, m, this.net, full)) { flags |= F.GEM; any = true; } }
+    else if (this.ttw) { if (writeTtwBlock(w, st, m, this.net, full)) { flags |= F.OWN; any = true; } }
     else { const lf = this.ltwBlocks(w, st, m); if (lf) { flags |= lf; any = true; } }
     // lanes
     let at = w.pos(), n = 0; w.u8(0);
-    for (const s of m.ring) if (this.laneBlock(w, st, s, tick, full)) n++;
+    for (const s of this.laneIds) if (this.laneBlock(w, st, s, tick, full)) n++;
     if (n) { w.patch8(at, n); any = true; }
     // match events
     if (this.mseq > st.mev) {
-      const list = [];
+      const list = [], hidden = this.ttw && ttwHidden(m, st.home);
       for (const x of this.mlog) {
         if (x.seq <= st.mev) continue;
         if (x.e.type === 'message' && x.e.to !== null && x.e.to !== st.slot) continue;
+        if (this.ttw && !ttwEventFor(m, x.e, st.home, hidden)) continue;   // the other team's own business
         list.push({ ...x.e, tick: x.tick });
       }
       st.mev = this.mseq;
@@ -672,12 +702,18 @@ export class HostCore {
     return flags;
   }
   laneBlock(w, st, s, tick, full) {
-    const lane = this.match.lanes[s], L = this.lanes[s], cs = st.lanes[s], watched = s === st.watch;
+    const lane = this.match.lanes[s], L = this.lanes[s], cs = st.lanes[s];
+    let watch = st.watch;
+    if (this.ttw && ttwHidden(this.match, st.home)) {   // the enemy's half under the fog: nothing of it, and the own half stays watched
+      if (s !== st.home) { cs.ev = L.seq; cs.due = 0; return false; }
+      watch = st.home;
+    }
+    const watched = s === watch;
     const due = tick >= cs.due || full;
     const list = this.sortedCreeps(s);
     const towers = cs.ver !== L.ver;
     const creeps = due && (list.length > 0 || cs.ids.length > 0);
-    const own = this.gem && s === st.slot;   // Gem TD: the player's own field's events come whichever field is watched
+    const own = this.ownEvents(st, s);
     const events = due && (watched || own) && L.seq > cs.ev;
     let period = cs.period || CFG.NET_TICKS;
     if (due) {
@@ -710,6 +746,7 @@ export class HostCore {
     if (fullList) cs.ts.clear();
     for (const t of up) {
       if (this.gem) { writeGemTower(w, t, this.net); cs.ts.set(t.id, gemTowerStat(t)); continue; }
+      if (this.ttw) { writeTtwTower(w, t, this.net); cs.ts.set(t.id, t.kills || 0); continue; }
       const selling = t.sellAt !== undefined, building = t.building > 0;
       w.uv(t.id).uv(this.net.towerIndex[defKey(t.def)] ?? 0).u8(t.c).u8(t.r).u8((selling ? 1 : 0) | (building ? 2 : 0));
       if (building) w.u8(clamp(Math.round(t.building * P.BT), 1, 255)).u8(clamp(Math.round((t.buildTotal || 1) * P.BT), 1, 255));
@@ -726,6 +763,13 @@ export class HostCore {
   // Hit points (attackers, regeneration) and kills of the lane's towers that changed since this client last heard.
   writeTowerStats(w, lane, cs) {
     const list = [];
+    if (this.ttw) {   // Tropical Tower Wars: kills (towers take no damage)
+      for (const t of lane.towers) { const kills = t.kills || 0; if (cs.ts.get(t.id) !== kills) { cs.ts.set(t.id, kills); list.push(t.id, kills); } }
+      if (!list.length) return false;
+      w.uv(list.length / 2);
+      for (const v of list) w.uv(v);
+      return true;
+    }
     if (this.gem) {   // Gem TD: kills and mana (towers take no damage)
       for (const t of lane.towers) {
         const sig = gemTowerStat(t);
@@ -805,7 +849,7 @@ export class HostCore {
         case 'build': case 'upgrade': case 'selling': w.u8(EV[e.type]).uv(e.tower.id); break;
         case 'sell': w.u8(EV.sell).uv(e.tower.id).num(e.gold || 0); break;
         case 'remove':
-          if (e.tower) w.u8(EV.removeTower).uv(e.tower.id).u8(e.reason === 'destroyed' ? 1 : 0);
+          if (e.tower) w.u8(EV.removeTower).uv(e.tower.id).u8(e.reason === 'destroyed' || e.why === 'explosion' ? 1 : 0);
           else { w.u8(EV.removeCreep); ref(e.creep); }
           break;
         case 'attack': w.u8(EV.attack); ref(e.creep); what(e.target); break;
@@ -895,6 +939,32 @@ function gemCommand(op) {
   }
   return null;
 }
+// A Tropical Tower Wars command (src/ttw/match.js command) rebuilt from its known fields, or null; as: the owner a
+// teammate gives it for (-share; the match checks the control). Chat goes through gameChat; leaving is the LEAVE message.
+const NAME = /^[A-Za-z0-9 _'-]{1,32}$/;
+const SPELL = /^[a-z]{1,16}$/;
+function ttwCommand(op) {
+  const c = ttwOp(op);
+  if (!c || op.as === undefined) return c;
+  if (!P.isInt(op.as, 1, 6)) return null;
+  c.as = op.as;
+  return c;
+}
+function ttwOp(op) {
+  const tower = P.isInt(op.tower, 1, 2 ** 32) ? op.tower : null, tile = P.isInt(op.c, 0, 255) && P.isInt(op.r, 0, 255);
+  switch (op.type) {
+    case 'pick': case 'swapPick': return typeof op.race === 'string' && NAME.test(op.race) ? { type: op.type, race: op.race } : null;
+    case 'build': return P.isId(op.unit) && tile ? { type: 'build', unit: op.unit, c: op.c, r: op.r } : null;
+    case 'upgrade': return tower && P.isId(op.unit) ? { type: 'upgrade', tower, unit: op.unit } : null;
+    case 'sell': case 'cancel': return tower ? { type: op.type, tower } : null;
+    case 'send': return P.isId(op.unit) ? { type: 'send', unit: op.unit } : null;
+    case 'upgradeShrine': return op.shrine === 'creep' || op.shrine === 'boss' ? { type: 'upgradeShrine', shrine: op.shrine } : null;
+    case 'research': return P.isId(op.id) ? { type: 'research', id: op.id } : null;
+    case 'vault': return typeof op.spell === 'string' && SPELL.test(op.spell) ? { type: 'vault', spell: op.spell } : null;
+    case 'moveBuilder': return tile ? { type: 'moveBuilder', c: op.c, r: op.r } : null;
+  }
+  return null;
+}
 // Whether rule set `rules` is played on `map` (src/modes.js).
 function playedOn(map, rules) { try { return rulesFor(map, { rules }) === rules; } catch { return false; } }
 // The part of match.command's answer a player gets back.
@@ -904,6 +974,7 @@ function result(r) {
   if (typeof r.id === 'string') out.id = r.id;
   if ('command' in r) out.command = typeof r.command === 'string' ? r.command : null;
   if (typeof r.kicked === 'boolean') out.kicked = r.kicked;
+  if (Array.isArray(r.modes)) out.modes = r.modes.slice();   // (Tropical Tower Wars' mode line)
   return out;
 }
 function creepFlags(c, now, lane) {

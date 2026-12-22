@@ -1,12 +1,12 @@
 // Warcraft III Reforged-style console: resources, minimap, animated portrait + info, command card, tooltips, messages.
 // The chrome itself (frames, plates, buttons) is CSS over Blender-rendered images in assets/v2/ui/ (see style.css).
-import { TOWERS, BUILD_ROOTS, CREEPS, RULES, LEVELS, avgDamage, typeFactor } from './game.js?v=435e1b9c1d03';
-import { TILE, COLS, ROWS, SCREEN_W, SCREEN_H } from './level.js?v=435e1b9c1d03';
-import { W, H, K, sx, sy } from './render.js?v=435e1b9c1d03';
-import { tipButton, heldClick, lastInput, clickWord, phone } from './client/touch.js?v=435e1b9c1d03';
-import { src } from './assets.js?v=435e1b9c1d03';
-import { pixelRatio } from './device.js?v=435e1b9c1d03';
-import { artKey } from './defs.js?v=435e1b9c1d03';
+import { TOWERS, BUILD_ROOTS, CREEPS, RULES, LEVELS, avgDamage, typeFactor } from './game.js?v=81e39cbc57a8';
+import { TILE, COLS, ROWS, SCREEN_W, SCREEN_H } from './level.js?v=81e39cbc57a8';
+import { W, H, K, sx, sy } from './render.js?v=81e39cbc57a8';
+import { tipButton, heldClick, lastInput, clickWord, phone } from './client/touch.js?v=81e39cbc57a8';
+import { src } from './assets.js?v=81e39cbc57a8';
+import { pixelRatio } from './device.js?v=81e39cbc57a8';
+import { artKey } from './defs.js?v=81e39cbc57a8';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

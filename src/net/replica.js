@@ -16,14 +16,18 @@
 // Gem TD's own rules (START options.rules 'gemtd'): the world is a GemWorld (src/net/gem.js), whose fields are real
 // GemFields mirroring the host's towers and round, so gemActions and every whyNot* answer is the engine's own; the
 // player's own field's events are released whichever field is watched.
-import { Lane } from '../lane.js?v=435e1b9c1d03';
-import { isMapId, layoutFor, layoutById } from '../maps.js?v=435e1b9c1d03';
-import { LTW_UNITS, LTW_SHOPS, LTW_RULES, LTW_ARCADE } from '../data/ltw.js?v=435e1b9c1d03';
-import { TILE } from '../field.js?v=435e1b9c1d03';
-import { Match, TPS, PREP_TIME, PREP_MAX } from '../match.js?v=435e1b9c1d03';
-import * as P from './protocol.js?v=435e1b9c1d03';
-import { NET_TICKS, OTHER_TICKS } from './config.js?v=435e1b9c1d03';
-import { GemWorld, readGemBlock, readGemTower, applyGemTower, resolveGemRefs, mirrorGemField } from './gem.js?v=435e1b9c1d03';
+// Tropical Tower Wars' own rules (options.rules 'ttw'): the world is a TtwWorld (src/net/ttw.js), a TtwMatch whose lanes are
+// the two halves by team (world.laneIds; world.home: my team's), so every loop over lanes goes by laneIds, and "my lane" is
+// this.home. The towers' tech variants are worked out here from the streamed researches (settleTtw).
+import { Lane } from '../lane.js?v=81e39cbc57a8';
+import { isMapId, layoutFor, layoutById } from '../maps.js?v=81e39cbc57a8';
+import { LTW_UNITS, LTW_SHOPS, LTW_RULES, LTW_ARCADE } from '../data/ltw.js?v=81e39cbc57a8';
+import { TILE } from '../field.js?v=81e39cbc57a8';
+import { Match, TPS, PREP_TIME, PREP_MAX } from '../match.js?v=81e39cbc57a8';
+import * as P from './protocol.js?v=81e39cbc57a8';
+import { NET_TICKS, OTHER_TICKS } from './config.js?v=81e39cbc57a8';
+import { TtwWorld, readTtwBlock, readTtwTower, applyTtwTower, mirrorTtwField, settleTtw, unpackTtwEvent } from './ttw.js?v=81e39cbc57a8';
+import { GemWorld, readGemBlock, readGemTower, applyGemTower, resolveGemRefs, mirrorGemField } from './gem.js?v=81e39cbc57a8';
 
 const { F, LB, CM, CF, EV } = P;
 const FAR = 1e9;                          // "until further notice" for slowUntil and stunUntil
@@ -51,12 +55,14 @@ export class Replica {
     this.clock = { samples: [], offset: null, jitter: 0.01, spike: 0 };
     this.missileId = 0;
     const rules = start.options && typeof start.options === 'object' ? start.options.rules : undefined;
-    this.gem = rules === 'gemtd';
-    this.world = this.gem ? new GemWorld(start) : new World(start);
+    this.gem = rules === 'gemtd'; this.ttw = rules === 'ttw';
+    this.world = this.gem ? new GemWorld(start) : this.ttw ? new TtwWorld(start) : new World(start);
+    this.laneIds = this.world.laneIds || this.world.ring;   // the lanes streamed: every seat's, or the two halves
+    this.home = this.world.home ?? this.me;                 // the lane that is mine
     this.net = P.tablesFor(this.world.map, rules);   // the index tables the host streams this map with
     if (!this.net) throw new Error('This game is played on a map this page does not have.');
-    for (const s of this.world.ring) { const l = this.world.lanes[s]; l.interval = l.period = (s === this.me ? NET_TICKS : OTHER_TICKS) / TPS; }
-    this.watching = this.world.lanes[this.me] ? this.me : this.world.ring[0];
+    for (const s of this.laneIds) { const l = this.world.lanes[s]; l.interval = l.period = (s === this.home ? NET_TICKS : OTHER_TICKS) / TPS; }
+    this.watching = this.world.lanes[this.home] ? this.home : this.laneIds[0];
     this.stats = { frames: 0, bytes: 0, resyncs: 0 };
   }
   watch(slot) {
@@ -66,8 +72,9 @@ export class Replica {
     this.watching = slot;
   }
 
-  // Whether a lane's events are released even when it is not watched (Gem TD: the player's own field).
-  ownEvents(slot) { return this.gem && slot === this.me; }
+  // Whether a lane's events are released even when it is not watched (Gem TD: the player's own field; Tropical Tower Wars:
+  // my team's half).
+  ownEvents(slot) { return (this.gem || this.ttw) && slot === this.home; }
 
   // ---------------------------------------------------------------------------------------------------- frames
   // Applies one FRAME (r positioned after the type byte). Returns false if the client must ask for a full frame.
@@ -114,7 +121,11 @@ export class Replica {
       }
     }
     if (flags & F.ARCADE) { const count = r.u8(), bits = r.u8(), next = bits & 2 ? r.u32() : null; w.lumberStock = { count, open: !!(bits & 1), next }; }
-    if (flags & F.GEM) { if (!this.gem) throw new Resync('unknown block'); readGemBlock(r, w, this.net); }
+    if (flags & F.OWN) {
+      if (this.gem) readGemBlock(r, w, this.net);
+      else if (this.ttw) readTtwBlock(r, w, this.net);
+      else throw new Resync('unknown block');
+    }
     const seen = new Set();
     for (let n = r.u8(); n > 0; n--) {
       const slot = r.u8(), bits = r.u8(), lane = w.lanes[slot];
@@ -127,8 +138,9 @@ export class Replica {
       if (bits & LB.TSTATS) this.towerStats(lane, r, tick);
       if (bits & LB.EVENTS) this.events(lane, r, tick);
     }
-    if (full) for (const s of w.ring) if (!seen.has(s)) { this.clearTowers(w.lanes[s]); this.clearCreeps(w.lanes[s], tick); }
+    if (full) for (const s of this.laneIds) if (!seen.has(s)) { this.clearTowers(w.lanes[s]); this.clearCreeps(w.lanes[s], tick); }
     if (this.gem) resolveGemRefs(w);
+    if (this.ttw) settleTtw(w);
     if (flags & F.MEVENTS) {
       let list = [];
       try { list = JSON.parse(r.str()); } catch { list = []; }
@@ -145,6 +157,13 @@ export class Replica {
     const list = base === 0, keep = list ? new Set() : null;
     const hostTime = tick / TPS;
     for (let n = r.uv(); n > 0; n--) {
+      if (this.ttw) {
+        const g = readTtwTower(r, this.net);
+        if (!g.def) throw new Resync('unknown tower');
+        applyTtwTower(lane, lane.byId.get(g.id), g, hostTime).statTick = tick;
+        if (keep) keep.add(g.id);
+        continue;
+      }
       if (this.gem) {
         const g = readGemTower(r, this.net);
         if (!g.def) throw new Resync('unknown tower');
@@ -183,13 +202,17 @@ export class Replica {
   dropTower(lane, id, hostTime, destroyed = false) {
     const t = lane.byId.get(id);
     if (!t) return;
-    lane.byId.delete(id); t.sold = true; if (this.gem) t.removed = true;
+    lane.byId.delete(id); t.sold = true; if (this.gem || this.ttw) t.removed = true;
     if (destroyed) { t.destroyed = true; t.hp = 0; }
     lane.grave.set(id, { t, at: hostTime });
   }
   // Hit points and kills of towers that changed (they arrive with the lane's creep updates). statTick: the host tick of
   // a tower's latest numbers.
   towerStats(lane, r, tick) {
+    if (this.ttw) {   // Tropical Tower Wars: kills
+      for (let n = r.uv(); n > 0; n--) { const id = r.uv(), kills = r.uv(), t = lane.byId.get(id); if (t) { t.kills = kills; t.statTick = tick; } }
+      return;
+    }
     if (this.gem) {   // Gem TD: kills and mana
       for (let n = r.uv(); n > 0; n--) {
         const id = r.uv(), kills = r.uv(), mana = r.uv(), t = lane.byId.get(id);
@@ -211,6 +234,7 @@ export class Replica {
   // Puts the mirrored towers into the lane's grid and rebuilds its flow field (what Lane.build and sell do).
   mirror(lane) {
     if (this.gem) return mirrorGemField(lane);
+    if (this.ttw) return mirrorTtwField(this.world, lane);
     lane.towers = [...lane.byId.values()].sort((a, b) => a.id - b.id);
     lane.occupied.clear(); lane.resetBlocked();
     for (const t of lane.towers) { const i = lane.index(t.c, t.r); lane.occupied.set(i, t); lane.blocked[i] = 1; }
@@ -232,7 +256,7 @@ export class Replica {
         if (!c || c.def !== def) c = lane.creepById.get(id);
         if (!c || c.def !== def) c = newCreep(id, def, owner, tick);
         else if (c.goneTick !== null) { c._n = 0; c.bornTick = tick; }   // the same creep back in this lane: start over
-        c.owner = owner; c.maxHp = maxHp; c.qx = qx; c.qy = qy; c.qh = hp; c.qf = fl; c.qa = ta; c.goneTick = null; c.dead = false;
+        c.owner = c.sender = owner; c.maxHp = maxHp; c.qx = qx; c.qy = qy; c.qh = hp; c.qf = fl; c.qa = ta; c.goneTick = null; c.dead = false;
         if (c._n === 0) { c.x = qx / P.Q; c.y = qy / P.Q; }
         lane.creepById.set(id, c);
       } else {
@@ -324,8 +348,9 @@ export class Replica {
           let o = null;
           try { o = JSON.parse(r.str()); } catch { o = null; }
           if (o && typeof o.type === 'string') {
-            for (const [k, v] of Object.entries(o)) if (v && typeof v === 'object' && typeof v.id === 'number') o[k] = v.kind === 'tower' ? tower(v.id) : lane.creepById.get(v.id) || null;
-            e = o;
+            let lost = false;
+            for (const [k, v] of Object.entries(o)) if (v && typeof v === 'object' && typeof v.id === 'number') { o[k] = v.kind === 'tower' ? tower(v.id) : lane.creepById.get(v.id) || null; lost ||= !o[k]; }
+            if (!(this.ttw && lost)) e = o;   // (a creep that came and went between two frames: nothing to show it on)
           }
           break;
         }
@@ -362,7 +387,7 @@ export class Replica {
     const host = this.hostNow(), dt = Math.max(0, Math.min(0.25, realDt));
     w.tick = Math.max(w.tick, host * TPS);
     const margin = 0.02 + Math.max(2 * this.clock.jitter, this.clock.spike);
-    for (const s of w.ring) {
+    for (const s of this.laneIds) {
       const lane = w.lanes[s];
       lane.interval += (lane.period - lane.interval) * Math.min(1, dt * 3);   // eases a rate change (a new watch)
       const target = lane.interval + margin;
@@ -373,13 +398,14 @@ export class Replica {
       this.place(lane, dt);
       if (s === this.watching) { this.release(lane); this.cooldowns(lane); } else if (this.ownEvents(s)) this.release(lane);
       this.fly(lane, dt);
-      for (const t of lane.towers) if (t.building > 0) t.building = Math.max(0, t.doneAt - host);
+      for (const t of lane.towers) if (t.building > 0) t.building = Math.max(this.ttw ? 1e-3 : 0, t.doneAt - host);   // (Tropical Tower Wars: done when the host says so)
     }
     const wl = w.lanes[this.watching];
     const wt = wl ? wl.time : host - 0.1;
     w.time = wt - w.time > 2 || w.time === 0 ? wt : Math.max(w.time, wt);
     while (w.pending.length && Math.round(w.pending[0].tick) <= w.time * TPS + 1e-6) {
       const e = w.pending.shift();
+      if (this.ttw && !unpackTtwEvent(w, e)) continue;
       w.events.push(e);
       this.onMatchEvent(e);
     }
@@ -551,7 +577,7 @@ function replicaLane(slot, player, layout) {
 }
 
 function newCreep(id, def, owner, tick) {
-  return { id, def, owner, x: 0, y: 0, dirx: 1, diry: 0, hp: def.hp, maxHp: def.hp, slowPct: 0, slowUntil: 0, auraSlow: 0,
+  return { id, def, owner, sender: owner, x: 0, y: 0, dirx: 1, diry: 0, hp: def.hp, maxHp: def.hp, slowPct: 0, slowUntil: 0, auraSlow: 0,
     poisons: NO_POISON, stunUntil: 0, walk: Math.random() * 10, dead: false, seen: true,
     attacking: null, firedAt: 0, reviving: false, reviveAt: null, moveBonus: 0, atkBonus: 0, dmgBonus: 0, regenBonus: 0, regenPct: 0,
     qx: 0, qy: 0, qh: P.HPQ, qf: CF.SEEN, qa: 0, ta: 0, bornTick: tick, goneTick: null, leg: 0,

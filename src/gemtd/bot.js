@@ -17,15 +17,15 @@
 // Deterministic: its decisions follow the match clock and its own seed. Uses only match commands.
 //
 //   const b = new GemBot(match, slot, 'normal');   // after every match.step(dt): b.tick(dt)
-import { GEMTD_RULES, GEMTD_LEVELS, GEMTD_KINDS } from '../data/gemtd.js?v=435e1b9c1d03';
-import { GEMTD_TOWER_DEFS } from '../data/gemtd_defs.js?v=435e1b9c1d03';
-import { GEMTD_FIELD_RULES } from '../field_rules.js?v=435e1b9c1d03';
-import { typeFactor, armorFactor, avgDamage, TILE, isAirTarget } from '../field.js?v=435e1b9c1d03';
-import { mulberry32 } from '../rng.js?v=435e1b9c1d03';
-import { geomOf, planOf } from '../bot.js?v=435e1b9c1d03';
-import { GEMTD_ZONES } from './zones.js?v=435e1b9c1d03';
-import { levelCreep, towerDef } from './field.js?v=435e1b9c1d03';
-import { EXTRA_TARGETS, extraCost, COLLECT_RECIPE } from './specials.js?v=435e1b9c1d03';
+import { GEMTD_RULES, GEMTD_LEVELS, GEMTD_KINDS } from '../data/gemtd.js?v=81e39cbc57a8';
+import { GEMTD_TOWER_DEFS } from '../data/gemtd_defs.js?v=81e39cbc57a8';
+import { GEMTD_FIELD_RULES } from '../field_rules.js?v=81e39cbc57a8';
+import { typeFactor, armorFactor, avgDamage, TILE, isAirTarget } from '../field.js?v=81e39cbc57a8';
+import { mulberry32 } from '../rng.js?v=81e39cbc57a8';
+import { geomOf, planOf } from '../bot.js?v=81e39cbc57a8';
+import { GEMTD_ZONES } from './zones.js?v=81e39cbc57a8';
+import { levelCreep, towerDef } from './field.js?v=81e39cbc57a8';
+import { EXTRA_TARGETS, extraCost, COLLECT_RECIPE } from './specials.js?v=81e39cbc57a8';
 
 const R = GEMTD_RULES, FR = GEMTD_FIELD_RULES;
 const LAST = GEMTD_LEVELS.length;

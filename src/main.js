@@ -5,25 +5,25 @@
 // Classic's camera starts on the whole map (on a touch screen: the map filling the stage, from its west end); the wheel,
 // the + and - buttons and a pinch zoom it up to about 2.5 times closer, and a right or middle drag, the arrow keys or a
 // finger pan it, anywhere on the stage (also on the bands beside a map zoomed out).
-import { Game, TOWERS, LEVELS } from './game.js?v=435e1b9c1d03';
-import { buildable } from './level.js?v=435e1b9c1d03';
-import { loadAssets } from './assets.js?v=435e1b9c1d03';
-import { Renderer, W, H, P } from './render.js?v=435e1b9c1d03';
-import { FX } from './fx.js?v=435e1b9c1d03';
-import { UI } from './ui.js?v=435e1b9c1d03';
-import { SIN, TOP } from './level.js?v=435e1b9c1d03';
-import { LtwMode } from './client/ltw.js?v=435e1b9c1d03';
-import { GemMode } from './client/gemtd.js?v=435e1b9c1d03';
-import { TtwMode, ttwSetupScreen } from './client/ttw.js?v=435e1b9c1d03';
-import { GEMTD_RULES } from './data/gemtd.js?v=435e1b9c1d03';
-import { Online } from './client/online.js?v=435e1b9c1d03';
-import { Camera } from './client/camera.js?v=435e1b9c1d03';
-import { Gestures, isTouch, lastInput, phone, touchFirst } from './client/touch.js?v=435e1b9c1d03';
-import { screen, hideScreen, screenShown, mapPicker, mapScreen, mapPicture, bindPictures, setupScreen, settingsLine, bindSettings } from './client/screens.js?v=435e1b9c1d03';
-import { MAP } from './client/maps.js?v=435e1b9c1d03';
-import { startApp } from './client/app.js?v=435e1b9c1d03';
-import { frameDue } from './device.js?v=435e1b9c1d03';
-import { art } from './assets.js?v=435e1b9c1d03';
+import { Game, TOWERS, LEVELS } from './game.js?v=81e39cbc57a8';
+import { buildable } from './level.js?v=81e39cbc57a8';
+import { loadAssets } from './assets.js?v=81e39cbc57a8';
+import { Renderer, W, H, P } from './render.js?v=81e39cbc57a8';
+import { FX } from './fx.js?v=81e39cbc57a8';
+import { UI } from './ui.js?v=81e39cbc57a8';
+import { SIN, TOP } from './level.js?v=81e39cbc57a8';
+import { LtwMode } from './client/ltw.js?v=81e39cbc57a8';
+import { GemMode } from './client/gemtd.js?v=81e39cbc57a8';
+import { TtwMode, ttwSetupScreen } from './client/ttw.js?v=81e39cbc57a8';
+import { GEMTD_RULES } from './data/gemtd.js?v=81e39cbc57a8';
+import { Online } from './client/online.js?v=81e39cbc57a8';
+import { Camera } from './client/camera.js?v=81e39cbc57a8';
+import { Gestures, isTouch, lastInput, phone, touchFirst } from './client/touch.js?v=81e39cbc57a8';
+import { screen, hideScreen, screenShown, mapPicker, mapScreen, mapPicture, bindPictures, setupScreen, settingsLine, bindSettings } from './client/screens.js?v=81e39cbc57a8';
+import { MAP } from './client/maps.js?v=81e39cbc57a8';
+import { startApp } from './client/app.js?v=81e39cbc57a8';
+import { frameDue } from './device.js?v=81e39cbc57a8';
+import { art } from './assets.js?v=81e39cbc57a8';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('view'), stage = $('stage');
@@ -410,11 +410,13 @@ function gemScreen(m = MAP.gemtd) {
   }, back: mapMenu });
 }
 
-// Tropical Tower Wars (its own rules, src/client/ttw.js): vs Computer on the map's two teams, or training alone.
+// Tropical Tower Wars (its own rules, src/client/ttw.js): vs Computer on the map's two teams, vs Players online
+// (src/client/online.js hosts it by its rules), or training alone.
 function ttwScreen(m = MAP.ttw) {
   const again = () => ttwScreen(m);
   mapScreen(m, { run: {
     computer: () => ttwSetupScreen({ back: again, start: (setup) => { enterLtw(ttwMode); ttwMode.start(setup); } }),
+    players: () => online.menu({ back: again, map: 'ttw' }),
     practice: () => { enterLtw(ttwMode); ttwMode.start({ map: 'ttw', practice: true }); },
   }, back: mapMenu });
 }
@@ -477,7 +479,7 @@ function drawFrame(now) {
     ltw = ltwMode = new LtwMode({ canvas, assets, onQuit: () => toMenu() });
     gemMode = new GemMode({ canvas, assets, onQuit: () => toMenu() });
     ttwMode = new TtwMode({ canvas, assets, onQuit: () => toMenu() });
-    online = new Online({ ltw, gem: gemMode, menu: () => toMenu(), enterGame: (m = ltwMode) => enterLtw(m),
+    online = new Online({ ltw, gem: gemMode, ttw: ttwMode, menu: () => toMenu(), enterGame: (m = ltwMode) => enterLtw(m),
       playing: () => (mode === 'classic' ? started && !over : mode === 'ltw' && ltw.active),
       screen: () => (mode === 'ltw' ? ltw : null) });
     fit();

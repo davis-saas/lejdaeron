@@ -79,7 +79,8 @@
 //               average creep time of the end board), moneyGenerator, gates,
 //               dayNight, auras (refresh period of the script's creep auras), bonus (the BonusMod abilities behind
 //               the aura bonuses: attack_speed is in percent), pick (race pick, -random, -repick, -swap), modes (the
-//               mode line's codes), sell (rate, sell time, cancel), access (-or, entering, walls), leavers, checkAll,
+//               mode line's codes), sell (rate, sell time, cancel), access (-or, entering, walls), statLists
+//               (-income, -value, -creep time: the lines a player asks for), leavers, checkAll,
 //               vault (Arctic Torrent's path, Sweeping Wave's rects, Midnight Serenity's targets), monument (the
 //               Monument of Creeps' aura A038).
 export const TTW_MAP = {
@@ -8078,6 +8079,25 @@ export const TTW_RULES = {
    }
   },
   "src": {"open":"war3map.j:14591","enter":"war3map.j:14622","walls":"war3map.j:14536"}
+ },
+ "statLists": {
+  "income": {
+   "commands": ["-income","-i"],
+   "duration": 7,
+   "src": "war3map.j:14355",
+   "higher": " have higher collective income.",
+   "same": "Both teams have the same collective income."
+  },
+  "value": {
+   "commands": ["-value","-v"],
+   "duration": 7,
+   "src": "war3map.j:14400"
+  },
+  "creepTime": {
+   "commands": ["-creep time","-ct"],
+   "duration": 7,
+   "src": "war3map.j:15898"
+  }
  },
  "leavers": {
   "towersBecome": "h07K",

@@ -34,9 +34,9 @@
 // crit, bashHit {chance, mult, dmg, stun, classes, notClasses}, poison {.., skip}, frost, armorDebuff, immolation,
 // auras, arrows {mana, dmg, slow}, feedback {mana, ratio}, multishot, spells (Inner Fire on allies, the attack hooks'
 // Shadow Strike and Chain Lightning).
-import { TTW_CREEPS, TTW_BOSSES, TTW_SPAWNED, TTW_TRAINING, TTW_ABILITIES as MAP_ABILITIES, TTW_RULES, TTW_START } from './ttw.js?v=435e1b9c1d03';
-import { TTW_RACES, TTW_RACE_UNITS, TTW_RESEARCHES, TTW_BATCHES, TTW_ABILITIES as RACE_ABILITIES } from './ttw_races.js?v=435e1b9c1d03';
-import { nsKey } from '../defs.js?v=435e1b9c1d03';
+import { TTW_CREEPS, TTW_BOSSES, TTW_SPAWNED, TTW_TRAINING, TTW_ABILITIES as MAP_ABILITIES, TTW_RULES, TTW_START } from './ttw.js?v=81e39cbc57a8';
+import { TTW_RACES, TTW_RACE_UNITS, TTW_RESEARCHES, TTW_BATCHES, TTW_ABILITIES as RACE_ABILITIES } from './ttw_races.js?v=81e39cbc57a8';
+import { nsKey } from '../defs.js?v=81e39cbc57a8';
 
 const NS = 'ttw';
 export const TTW_ASSUMED = [];

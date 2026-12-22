@@ -16,15 +16,15 @@
 //
 // GemRenderer is the world renderer (src/client/world.js) on the 8 Gem TD fields as GemMatch plays them (gemLayout),
 // with no tech areas, slates drawn under everything, the Swap's mark, and the Random Gem's ghost without a range.
-import { P, TK, sx, sy } from '../render.js?v=435e1b9c1d03';
-import { SIN, TOP, TILE } from '../level.js?v=435e1b9c1d03';
-import { LIGHT } from '../device.js?v=435e1b9c1d03';
-import { src } from '../assets.js?v=435e1b9c1d03';
-import { artKey } from '../defs.js?v=435e1b9c1d03';
-import { GEMTD_TOWERS, GEMTD_ROCK, GEMTD_LEVELS, GEMTD_BOSSES, GEMTD_FIELDS } from '../data/gemtd.js?v=435e1b9c1d03';
-import { GEMTD_TOWER_DEFS, GEMTD_ROCK_DEF, GEMTD_RANDOM_GEM_DEF } from '../data/gemtd_defs.js?v=435e1b9c1d03';
-import { gemLayout } from '../gemtd/field.js?v=435e1b9c1d03';
-import { WorldRenderer, worldPlan } from './world.js?v=435e1b9c1d03';
+import { P, TK, sx, sy } from '../render.js?v=81e39cbc57a8';
+import { SIN, TOP, TILE } from '../level.js?v=81e39cbc57a8';
+import { LIGHT } from '../device.js?v=81e39cbc57a8';
+import { src } from '../assets.js?v=81e39cbc57a8';
+import { artKey } from '../defs.js?v=81e39cbc57a8';
+import { GEMTD_TOWERS, GEMTD_ROCK, GEMTD_LEVELS, GEMTD_BOSSES, GEMTD_FIELDS } from '../data/gemtd.js?v=81e39cbc57a8';
+import { GEMTD_TOWER_DEFS, GEMTD_ROCK_DEF, GEMTD_RANDOM_GEM_DEF } from '../data/gemtd_defs.js?v=81e39cbc57a8';
+import { gemLayout } from '../gemtd/field.js?v=81e39cbc57a8';
+import { WorldRenderer, worldPlan } from './world.js?v=81e39cbc57a8';
 
 const Q = LIGHT ? 1 : 1.5;                     // canvas px per manifest px of the placeholder sprites
 const SLATE_PICK = 1.1;                        // tiles from a slate's centre that pick it

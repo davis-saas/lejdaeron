@@ -9,17 +9,17 @@
 //     progress on the level (one decimal; a finisher's total time; a loser's frozen progress with ':-('), in ranking order;
 //   - the info panel: the selected tower or creep, the Mine's research level and odds, else the field in view;
 //   - the map's messages (the leak warning, 'has lost!', Block detected, the level, the choice) and the countdown.
-import { LtwHud } from './hud.js?v=435e1b9c1d03';
-import { ARMOR_NAME, placeTip, cardTipRect } from '../ui.js?v=435e1b9c1d03';
-import { GEMTD_RULES } from '../data/gemtd.js?v=435e1b9c1d03';
-import { towerDef } from '../gemtd/field.js?v=435e1b9c1d03';
-import { gemCard, towerLines, qualityOdds, qualityName, qualityNumeral, boardGold, progressText, boardTitle } from './gemtd_card.js?v=435e1b9c1d03';
-import { gemText } from '../gemtd/field.js?v=435e1b9c1d03';
-import { tintOf } from './gemtd_art.js?v=435e1b9c1d03';
-import { PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, clock, short, botNamed } from './common.js?v=435e1b9c1d03';
-import { phone, lastInput } from './touch.js?v=435e1b9c1d03';
-import { src } from '../assets.js?v=435e1b9c1d03';
-import { artKey } from '../defs.js?v=435e1b9c1d03';
+import { LtwHud } from './hud.js?v=81e39cbc57a8';
+import { ARMOR_NAME, placeTip, cardTipRect } from '../ui.js?v=81e39cbc57a8';
+import { GEMTD_RULES } from '../data/gemtd.js?v=81e39cbc57a8';
+import { towerDef } from '../gemtd/field.js?v=81e39cbc57a8';
+import { gemCard, towerLines, qualityOdds, qualityName, qualityNumeral, boardGold, progressText, boardTitle } from './gemtd_card.js?v=81e39cbc57a8';
+import { gemText } from '../gemtd/field.js?v=81e39cbc57a8';
+import { tintOf } from './gemtd_art.js?v=81e39cbc57a8';
+import { PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, clock, short, botNamed } from './common.js?v=81e39cbc57a8';
+import { phone, lastInput } from './touch.js?v=81e39cbc57a8';
+import { src } from '../assets.js?v=81e39cbc57a8';
+import { artKey } from '../defs.js?v=81e39cbc57a8';
 
 const $ = (id) => document.getElementById(id);
 const R = GEMTD_RULES;

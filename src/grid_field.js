@@ -7,7 +7,7 @@
 // buildable. Ground creeps follow one flow field per leg (distances to the leg's goal over the 8-connected grid, no
 // diagonal steps past a tower corner), rebuilt only when towers change. Flyers ignore towers and fly straight from
 // waypoint to waypoint. A `straight` layout (the lane map) keeps its own spawn draws and flies straight down the lane.
-import { Field } from './field.js?v=435e1b9c1d03';
+import { Field } from './field.js?v=81e39cbc57a8';
 
 export const INF = 0x3fffffff;
 export const ORTHO = 10, DIAG = 14;              // octile step costs, so straight runs beat zig-zags

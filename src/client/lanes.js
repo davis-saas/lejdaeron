@@ -4,15 +4,15 @@
 // unchanged. Per frame: the lane ground (cached at the current zoom, one canvas shared by every lane) for each lane in
 // view, then each lane's depth-sorted props, towers, creeps and tech area, then missiles, particles and bars, then the
 // name plates.
-import { Renderer, P, K, TK, sx, sy, hexA, drawFlame, arrived } from '../render.js?v=435e1b9c1d03';
-import { SIN, TOP, TILE } from '../level.js?v=435e1b9c1d03';
-import { SPAWN_U, EXIT_U, LANE_ROWS } from '../lane.js?v=435e1b9c1d03';
-import { mulberry32 } from '../rng.js?v=435e1b9c1d03';
-import { art, src } from '../assets.js?v=435e1b9c1d03';
-import { pixelRatio, canvasScale, LIGHT } from '../device.js?v=435e1b9c1d03';
-import { sheet, drawFrame, loopFrame } from '../sheets.js?v=435e1b9c1d03';
-import { LANE_PITCH, LANE_X0, LANE_X1, LANE_Y0, LANE_Y1, BAND, laneDY, PLAYER_HEX, PLAYER_TEXT, techArea, botNamed } from './common.js?v=435e1b9c1d03';
-import { artKey } from '../defs.js?v=435e1b9c1d03';
+import { Renderer, P, K, TK, sx, sy, hexA, drawFlame, arrived } from '../render.js?v=81e39cbc57a8';
+import { SIN, TOP, TILE } from '../level.js?v=81e39cbc57a8';
+import { SPAWN_U, EXIT_U, LANE_ROWS } from '../lane.js?v=81e39cbc57a8';
+import { mulberry32 } from '../rng.js?v=81e39cbc57a8';
+import { art, src } from '../assets.js?v=81e39cbc57a8';
+import { pixelRatio, canvasScale, LIGHT } from '../device.js?v=81e39cbc57a8';
+import { sheet, drawFrame, loopFrame } from '../sheets.js?v=81e39cbc57a8';
+import { LANE_PITCH, LANE_X0, LANE_X1, LANE_Y0, LANE_Y1, BAND, laneDY, PLAYER_HEX, PLAYER_TEXT, techArea, botNamed } from './common.js?v=81e39cbc57a8';
+import { artKey } from '../defs.js?v=81e39cbc57a8';
 
 // One band, logical px. The lane art may reach past the plazas (manifest.lane x0, x1: water beyond them); the
 // constructor takes its extent from the manifest.
@@ -588,13 +588,15 @@ export class LaneRenderer extends Renderer {
       ctx.textAlign = 'left';
     }
   }
+  plateColors(slot) { return [PLAYER_HEX[slot], PLAYER_TEXT[slot]]; }   // (Tropical Tower Wars has its own slot colours)
   namePlate(ctx, slot, name, role, x, y, w, hgt) {
+    const [hex, text] = this.plateColors(slot);
     ctx.fillStyle = 'rgba(8,7,5,0.72)'; ctx.fillRect(x, y, w, hgt);
     ctx.fillStyle = 'rgba(232,192,90,0.5)'; ctx.fillRect(x, y, w, 1); ctx.fillRect(x, y + hgt - 1, w, 1);
-    ctx.fillStyle = PLAYER_HEX[slot]; ctx.fillRect(x + 7, y + 6, 10, 10);
+    ctx.fillStyle = hex; ctx.fillRect(x + 7, y + 6, 10, 10);
     ctx.strokeStyle = '#000'; ctx.lineWidth = 1; ctx.strokeRect(x + 7.5, y + 6.5, 9, 9);
     ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-    ctx.font = "800 13px 'Alegreya Sans', sans-serif"; ctx.fillStyle = PLAYER_TEXT[slot];
+    ctx.font = "800 13px 'Alegreya Sans', sans-serif"; ctx.fillStyle = text;
     ctx.fillText(name, x + 23, y + 11.5);
     if (role) { ctx.font = "600 11px 'Alegreya Sans', sans-serif"; ctx.fillStyle = '#b9ad94'; ctx.fillText(role, x + 23, y + 25); }
   }

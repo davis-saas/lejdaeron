@@ -17,11 +17,11 @@
 // Sweeping Wave (A080): every creep in the team's sweep rect dies, no bounty; the whole team's sweeps go on cooldown.
 // Expose Weakness (R0EW at the vault): the builder's aura A0EW: the creeps within its area regenerate Uau2 (-500000) a
 // second; with TTW's regeneration floor (src/field_rules.js) they drop to 1 life, never die of it.
-import { TTW_RULES, TTW_MAP, TTW_RECTS } from '../data/ttw.js?v=435e1b9c1d03';
-import { TTW_ABILITIES as RA, TTW_RESEARCHES } from '../data/ttw_races.js?v=435e1b9c1d03';
-import { ticksOf } from '../match_base.js?v=435e1b9c1d03';
-import * as X from '../field_mods.js?v=435e1b9c1d03';
-import { TILE } from '../field.js?v=435e1b9c1d03';
+import { TTW_RULES, TTW_MAP, TTW_RECTS } from '../data/ttw.js?v=81e39cbc57a8';
+import { TTW_ABILITIES as RA, TTW_RESEARCHES } from '../data/ttw_races.js?v=81e39cbc57a8';
+import { ticksOf } from '../match_base.js?v=81e39cbc57a8';
+import * as X from '../field_mods.js?v=81e39cbc57a8';
+import { TILE } from '../field.js?v=81e39cbc57a8';
 
 const V = TTW_RULES.vault, R = TTW_RULES;
 const at1 = (id, k) => { const a = RA[id]; if (!a || !a.data[k]) throw new Error('vault: ' + id + ' lacks ' + k); return a.data[k][0]; };

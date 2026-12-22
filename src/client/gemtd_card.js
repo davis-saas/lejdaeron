@@ -14,12 +14,12 @@
 // information.
 // A tower of mine: a placed gem's choice (Keep, Downgrade, Combine x2 / x3 / x4, the one-hit special, Keep Slate, Keep
 // Slate Combination), Remove on a rock, a special's upgrade, Combine Special, a slate's Teleport, Swap.
-import { GEMTD_RULES, GEMTD_QUALITIES, GEMTD_ABILITIES, GEMTD_TOWERS, GEMTD_RANDOM_GEM, GEMTD_ROCK } from '../data/gemtd.js?v=435e1b9c1d03';
-import { GEMTD_TOWER_DEFS, GEMTD_RANDOM_GEM_DEF } from '../data/gemtd_defs.js?v=435e1b9c1d03';
-import { towerDef } from '../gemtd/field.js?v=435e1b9c1d03';
-import { mazeOpen, extraOpen } from '../gemtd/match.js?v=435e1b9c1d03';
-import { EXTRA_TARGETS, extraCost, isSlate, COLLECT_RECIPE } from '../gemtd/specials.js?v=435e1b9c1d03';
-import { short } from './common.js?v=435e1b9c1d03';
+import { GEMTD_RULES, GEMTD_QUALITIES, GEMTD_ABILITIES, GEMTD_TOWERS, GEMTD_RANDOM_GEM, GEMTD_ROCK } from '../data/gemtd.js?v=81e39cbc57a8';
+import { GEMTD_TOWER_DEFS, GEMTD_RANDOM_GEM_DEF } from '../data/gemtd_defs.js?v=81e39cbc57a8';
+import { towerDef } from '../gemtd/field.js?v=81e39cbc57a8';
+import { mazeOpen, extraOpen } from '../gemtd/match.js?v=81e39cbc57a8';
+import { EXTRA_TARGETS, extraCost, isSlate, COLLECT_RECIPE } from '../gemtd/specials.js?v=81e39cbc57a8';
+import { short } from './common.js?v=81e39cbc57a8';
 
 const R = GEMTD_RULES;
 export const CARD_KEYS = ['Q', 'W', 'E', 'R', 'A', 'S', 'D', 'F', 'Z', 'X', 'C', 'V'];

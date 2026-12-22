@@ -12,20 +12,20 @@
 //     field.
 // When every field is done (finished, lost or left) the final ranking shows; a player who lost or finished first sees
 // their result and may watch the others.
-import { createLocalSession } from '../session_local.js?v=435e1b9c1d03';
-import { GEMTD_RULES, GEMTD_FIELDS, GEMTD_TOWERS } from '../data/gemtd.js?v=435e1b9c1d03';
-import { GEMTD_RANDOM_GEM_DEF } from '../data/gemtd_defs.js?v=435e1b9c1d03';
-import { gemText, towerDef } from '../gemtd/field.js?v=435e1b9c1d03';
-import { COLLECT_RECIPE } from '../gemtd/specials.js?v=435e1b9c1d03';
-import { P } from '../render.js?v=435e1b9c1d03';
-import { LtwMode } from './ltw.js?v=435e1b9c1d03';
-import { GemRenderer } from './gemtd_art.js?v=435e1b9c1d03';
-import { GemHud } from './gemtd_hud.js?v=435e1b9c1d03';
-import { whyNotPlaceNow, RECIPES, EXTRA_CHANCE_QUALITY, EXTRA_INFO, MAP_KEYS, qualityNumeral, boardTime, boardPct } from './gemtd_card.js?v=435e1b9c1d03';
-import { MAP } from './maps.js?v=435e1b9c1d03';
-import { lastInput, clickWord } from './touch.js?v=435e1b9c1d03';
-import { screen, hideScreen, slotsFor } from './screens.js?v=435e1b9c1d03';
-import { PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, ordinal, short, botNamed, clock } from './common.js?v=435e1b9c1d03';
+import { createLocalSession } from '../session_local.js?v=81e39cbc57a8';
+import { GEMTD_RULES, GEMTD_FIELDS, GEMTD_TOWERS } from '../data/gemtd.js?v=81e39cbc57a8';
+import { GEMTD_RANDOM_GEM_DEF } from '../data/gemtd_defs.js?v=81e39cbc57a8';
+import { gemText, towerDef } from '../gemtd/field.js?v=81e39cbc57a8';
+import { COLLECT_RECIPE } from '../gemtd/specials.js?v=81e39cbc57a8';
+import { P } from '../render.js?v=81e39cbc57a8';
+import { LtwMode } from './ltw.js?v=81e39cbc57a8';
+import { GemRenderer } from './gemtd_art.js?v=81e39cbc57a8';
+import { GemHud } from './gemtd_hud.js?v=81e39cbc57a8';
+import { whyNotPlaceNow, RECIPES, EXTRA_CHANCE_QUALITY, EXTRA_INFO, MAP_KEYS, qualityNumeral, boardTime, boardPct } from './gemtd_card.js?v=81e39cbc57a8';
+import { MAP } from './maps.js?v=81e39cbc57a8';
+import { lastInput, clickWord } from './touch.js?v=81e39cbc57a8';
+import { screen, hideScreen, slotsFor } from './screens.js?v=81e39cbc57a8';
+import { PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, ordinal, short, botNamed, clock } from './common.js?v=81e39cbc57a8';
 
 const R = GEMTD_RULES;
 const $ = (id) => document.getElementById(id);

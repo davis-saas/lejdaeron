@@ -18,12 +18,12 @@
 // Coordinates: local tiles of the half's bounding box, x along columns, y along rows, y growing north (no flip): local
 // (x, y) is world (x0 + 128 (C0 + x), y0 + 128 (R0 + y)). Commands use the island's tiles (c, r: TTW_TERRAIN), which
 // this field shifts by (C0, R0).
-import { GridField, INF, gridField, nextTiles, NB } from '../grid_field.js?v=435e1b9c1d03';
-import { TILE } from '../field.js?v=435e1b9c1d03';
-import * as X from '../field_mods.js?v=435e1b9c1d03';
-import { TTW_FIELD_RULES } from '../field_rules.js?v=435e1b9c1d03';
-import { TTW_TERRAIN, TTW_AREAS, TTW_RECTS, TTW_ROUTES, TTW_SPAWNS, TTW_LINKS, TTW_RULES, TTW_MAP } from '../data/ttw.js?v=435e1b9c1d03';
-import { creepDef } from '../data/ttw_defs.js?v=435e1b9c1d03';
+import { GridField, INF, gridField, nextTiles, NB } from '../grid_field.js?v=81e39cbc57a8';
+import { TILE } from '../field.js?v=81e39cbc57a8';
+import * as X from '../field_mods.js?v=81e39cbc57a8';
+import { TTW_FIELD_RULES } from '../field_rules.js?v=81e39cbc57a8';
+import { TTW_TERRAIN, TTW_AREAS, TTW_RECTS, TTW_ROUTES, TTW_SPAWNS, TTW_LINKS, TTW_RULES, TTW_MAP } from '../data/ttw.js?v=81e39cbc57a8';
+import { creepDef } from '../data/ttw_defs.js?v=81e39cbc57a8';
 
 const T = TTW_TERRAIN, TL = T.tile, Z = T.layers.zone, W = T.layers.walk;
 // A buff with every field the layer reads (one object shape for all of this map's buffs; see setupCreep).

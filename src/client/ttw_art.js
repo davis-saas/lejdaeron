@@ -17,16 +17,16 @@
 // north, 2 south), each drawn north up (the half's local y grows north; src/client/ttw.js flips what it hands over), no
 // tech areas, a name plate per player area, and the fogged half (the enemy's, while no Reveal or -fs lifts it) dimmed
 // with nothing of it drawn.
-import { P, sx, sy } from '../render.js?v=435e1b9c1d03';
-import { TTW_TERRAIN } from '../data/ttw.js?v=435e1b9c1d03';
-import { TTW_RACE_UNITS, TTW_RACES } from '../data/ttw_races.js?v=435e1b9c1d03';
-import { TTW_TOWER_DEFS, TTW_BLOCK_DEF } from '../data/ttw_defs.js?v=435e1b9c1d03';
-import { TOWERS } from '../data/towers.js?v=435e1b9c1d03';
-import { halfGeometry } from '../ttw/field.js?v=435e1b9c1d03';
-import { TILE } from '../level.js?v=435e1b9c1d03';
-import { EXPOSE } from '../ttw/vault.js?v=435e1b9c1d03';
-import { WorldRenderer, worldPlan } from './world.js?v=435e1b9c1d03';
-import { PLAYER_HEX } from './common.js?v=435e1b9c1d03';
+import { P, sx, sy } from '../render.js?v=81e39cbc57a8';
+import { TTW_TERRAIN } from '../data/ttw.js?v=81e39cbc57a8';
+import { TTW_RACE_UNITS, TTW_RACES } from '../data/ttw_races.js?v=81e39cbc57a8';
+import { TTW_TOWER_DEFS, TTW_BLOCK_DEF } from '../data/ttw_defs.js?v=81e39cbc57a8';
+import { TOWERS } from '../data/towers.js?v=81e39cbc57a8';
+import { halfGeometry } from '../ttw/field.js?v=81e39cbc57a8';
+import { TILE } from '../level.js?v=81e39cbc57a8';
+import { EXPOSE } from '../ttw/vault.js?v=81e39cbc57a8';
+import { WorldRenderer, worldPlan } from './world.js?v=81e39cbc57a8';
+import { TTW_HEX as PLAYER_HEX, TTW_TEXT } from './common.js?v=81e39cbc57a8';
 
 const T = TTW_TERRAIN, WT = 128;
 export const artOf = (id) => 'ttw:' + id;
@@ -217,6 +217,7 @@ export class TtwRenderer extends WorldRenderer {
       this.flag(ctx, sx(x), sy(y), PLAYER_HEX[s]);
     }
   }
+  plateColors(slot) { return [PLAYER_HEX[slot], TTW_TEXT[slot]]; }
   // Each player's area of the half gets its owner's plate at its north-west corner (in the view); the fogged half says so.
   plate(ctx, world, slot, i, cam, view) {
     const M = world.match, a = this.areaOf(slot), G = halfGeometry(slot);

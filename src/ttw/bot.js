@@ -22,16 +22,16 @@
 // Deterministic: its decisions follow the match clock and its own seeded generator. Uses only match commands.
 //
 //   const b = new TtwBot(match, slot, 'normal', { race: 'ThePure' });   // after every match.step(dt): b.tick(dt)
-import { MAP_LAYOUTS } from '../data/maps.js?v=435e1b9c1d03';
-import { BOT_PLANS } from '../bot_plans.js?v=435e1b9c1d03';
-import { TTW_RULES, TTW_SHRINES, TTW_AREAS, TTW_MAP, TTW_TERRAIN } from '../data/ttw.js?v=435e1b9c1d03';
-import { TPS } from '../match_base.js?v=435e1b9c1d03';
-import { TTW_RACE_UNITS, TTW_RESEARCHES } from '../data/ttw_races.js?v=435e1b9c1d03';
-import { creepDef, towerDef, researchCost, researchBonus, raceOf, TTW_READY_RACES } from '../data/ttw_defs.js?v=435e1b9c1d03';
-import { typeFactor, armorFactor, avgDamage } from '../field.js?v=435e1b9c1d03';
-import { TTW_FIELD_RULES } from '../field_rules.js?v=435e1b9c1d03';
-import { mulberry32 } from '../rng.js?v=435e1b9c1d03';
-import { onShrine } from './races.js?v=435e1b9c1d03';
+import { MAP_LAYOUTS } from '../data/maps.js?v=81e39cbc57a8';
+import { BOT_PLANS } from '../bot_plans.js?v=81e39cbc57a8';
+import { TTW_RULES, TTW_SHRINES, TTW_AREAS, TTW_MAP, TTW_TERRAIN } from '../data/ttw.js?v=81e39cbc57a8';
+import { TPS } from '../match_base.js?v=81e39cbc57a8';
+import { TTW_RACE_UNITS, TTW_RESEARCHES } from '../data/ttw_races.js?v=81e39cbc57a8';
+import { towerDef, researchCost, researchBonus, raceOf, TTW_READY_RACES } from '../data/ttw_defs.js?v=81e39cbc57a8';
+import { typeFactor, armorFactor, avgDamage } from '../field.js?v=81e39cbc57a8';
+import { TTW_FIELD_RULES } from '../field_rules.js?v=81e39cbc57a8';
+import { mulberry32 } from '../rng.js?v=81e39cbc57a8';
+import { onShrine } from './races.js?v=81e39cbc57a8';
 
 const R = TTW_RULES;
 // the middle areas: their exit is the ship
@@ -309,18 +309,18 @@ export class TtwBot {
   pickSend(p, budget) {
     const m = this.m, cfg = this.cfg;
     const roundLeft = m.nextRound / TPS - m.time;
-    let best = null, bs = -1;
+    let best = null, bs = -1, bossy = false;
     if (cfg.pressure > 0 && (!this.foes || m.time - this.foesAt > 10)) this.readFoes();
     const late = cfg.pressure > 0 && this.foesFull >= cfg.pressure;
     for (const it of m.shop(this.slot)) {
       if (it.stock < 1 || it.gold > budget || it.gold > p.gold || it.limit > p.lumber) continue;
-      if (it.def.boss && !(cfg.boss && p.lumber >= it.limit && roundLeft < 4)) continue;
+      if (it.kind === 'boss' && !(cfg.boss && p.lumber >= it.limit && roundLeft < 4)) continue;
       // (late: for what it uses of the round's gold budget and lumber, whichever binds)
       const s = late ? this.toughness(it.def) / Math.max(it.gold / Math.max(1, budget), it.limit / Math.max(1, p.lumber)) + it.def.income * 1e-9
         : it.def.income / it.limit + it.def.income / it.gold * 1e-3;
-      if (s > bs) { bs = s; best = it.id; }
+      if (s > bs) { bs = s; best = it.id; bossy = it.kind === 'boss'; }
     }
-    if (best && creepDef(best).boss) this.stats.bosses++;
+    if (bossy) this.stats.bosses++;
     return best;
   }
   shrines(p) {

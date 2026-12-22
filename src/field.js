@@ -12,8 +12,8 @@
 // debuffs, noAttack, nonBlocking), the modifier layer, buff-name stacking, speed limits, the spells row, script stuns,
 // disarm, taunt, kill credit for every periodic damage and the onKill hook. Line Tower Wars and Classic never set it,
 // so they play byte for byte as before.
-import { DAMAGE, ARMOR } from './data/rules.js?v=435e1b9c1d03';
-import * as X from './field_mods.js?v=435e1b9c1d03';
+import { DAMAGE, ARMOR } from './data/rules.js?v=81e39cbc57a8';
+import * as X from './field_mods.js?v=81e39cbc57a8';
 
 export const TILE = 128;             // WC3 units per tile (one tower footprint)
 export const BUILD_TIME = 1.0;       // construction animation, seconds
