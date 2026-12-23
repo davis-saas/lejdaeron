@@ -29,11 +29,11 @@
 // Events: m.events (match: message, play, research, ranking, over, left, rejoined, chat); m.fields[slot].events (the
 // field's: build, replace, remove, chosen, wave, spawn, block, leak, death, levelEnd, lost, and combat: shot, impact).
 // `lanes` is the same object as `fields`, for the tools that walk every area of a match.
-import { MatchBase, TPS, STEP, ticksOf } from '../match_base.js?v=81e39cbc57a8';
-import { mulberry32 } from '../rng.js?v=81e39cbc57a8';
-import { GEMTD_RULES, GEMTD_FIELDS } from '../data/gemtd.js?v=81e39cbc57a8';
-import { GEMTD_MINER_DEF } from '../data/gemtd_defs.js?v=81e39cbc57a8';
-import { GemField, gemText, towerDef, fieldSeed, levelHp } from './field.js?v=81e39cbc57a8';
+import { MatchBase, TPS, STEP, ticksOf } from '../match_base.js?v=699a447cb7ee';
+import { mulberry32 } from '../rng.js?v=699a447cb7ee';
+import { GEMTD_RULES, GEMTD_FIELDS } from '../data/gemtd.js?v=699a447cb7ee';
+import { GEMTD_MINER_DEF } from '../data/gemtd_defs.js?v=699a447cb7ee';
+import { GemField, gemText, towerDef, fieldSeed, levelHp } from './field.js?v=699a447cb7ee';
 
 export { TPS, STEP, fieldSeed };
 const R = GEMTD_RULES;

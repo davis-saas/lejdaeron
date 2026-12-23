@@ -30,13 +30,13 @@
 //   uv id, uv def (index in towers: its base form), u8 c, u8 r (the half's own tiles), u8 owner, u8 bits (building, an upgrade),
 //   [uv building x 1/250 s], [uv the tower it upgrades from (index in towers)], num sell value, uv kills
 // and in the TSTATS block: uv id, uv kills.
-import { TtwMatch, TPS, SLOTS } from '../ttw/match.js?v=81e39cbc57a8';
-import * as Races from '../ttw/races.js?v=81e39cbc57a8';
-import { TTW_READY_RACES, raceOf } from '../data/ttw_defs.js?v=81e39cbc57a8';
-import { TTW_RESEARCHES } from '../data/ttw_races.js?v=81e39cbc57a8';
-import { TTW_START } from '../data/ttw.js?v=81e39cbc57a8';
-import { defKey } from '../defs.js?v=81e39cbc57a8';
-import { BT } from './protocol.js?v=81e39cbc57a8';
+import { TtwMatch, TPS, SLOTS } from '../ttw/match.js?v=699a447cb7ee';
+import * as Races from '../ttw/races.js?v=699a447cb7ee';
+import { TTW_READY_RACES, raceOf } from '../data/ttw_defs.js?v=699a447cb7ee';
+import { TTW_RESEARCHES } from '../data/ttw_races.js?v=699a447cb7ee';
+import { TTW_START } from '../data/ttw.js?v=699a447cb7ee';
+import { defKey } from '../defs.js?v=699a447cb7ee';
+import { BT } from './protocol.js?v=699a447cb7ee';
 
 export const VAULT_KEYS = ['reveal', 'rain', 'torrent', 'serenity', 'sweep'];
 const RESEARCH_IDS = Object.keys(TTW_RESEARCHES);

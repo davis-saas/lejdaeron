@@ -9,17 +9,18 @@
 //     progress on the level (one decimal; a finisher's total time; a loser's frozen progress with ':-('), in ranking order;
 //   - the info panel: the selected tower or creep, the Mine's research level and odds, else the field in view;
 //   - the map's messages (the leak warning, 'has lost!', Block detected, the level, the choice) and the countdown.
-import { LtwHud } from './hud.js?v=81e39cbc57a8';
-import { ARMOR_NAME, placeTip, cardTipRect } from '../ui.js?v=81e39cbc57a8';
-import { GEMTD_RULES } from '../data/gemtd.js?v=81e39cbc57a8';
-import { towerDef } from '../gemtd/field.js?v=81e39cbc57a8';
-import { gemCard, towerLines, qualityOdds, qualityName, qualityNumeral, boardGold, progressText, boardTitle } from './gemtd_card.js?v=81e39cbc57a8';
-import { gemText } from '../gemtd/field.js?v=81e39cbc57a8';
-import { tintOf } from './gemtd_art.js?v=81e39cbc57a8';
-import { PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, clock, short, botNamed } from './common.js?v=81e39cbc57a8';
-import { phone, lastInput } from './touch.js?v=81e39cbc57a8';
-import { src } from '../assets.js?v=81e39cbc57a8';
-import { artKey } from '../defs.js?v=81e39cbc57a8';
+import { LtwHud } from './hud.js?v=699a447cb7ee';
+import { ARMOR_NAME, placeTip, cardTipRect } from '../ui.js?v=699a447cb7ee';
+import { GEMTD_RULES } from '../data/gemtd.js?v=699a447cb7ee';
+import { towerDef } from '../gemtd/field.js?v=699a447cb7ee';
+import { gemCard, ONE_ONLY, towerLines, qualityOdds, qualityName, qualityNumeral, boardGold, progressText, boardTitle } from './gemtd_card.js?v=699a447cb7ee';
+import { gemText } from '../gemtd/field.js?v=699a447cb7ee';
+import { tintOf } from './gemtd_art.js?v=699a447cb7ee';
+import { PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, clock, short, botNamed } from './common.js?v=699a447cb7ee';
+import { phone, lastInput } from './touch.js?v=699a447cb7ee';
+import { activeOf } from './group.js?v=699a447cb7ee';
+import { src } from '../assets.js?v=699a447cb7ee';
+import { artKey } from '../defs.js?v=699a447cb7ee';
 
 const $ = (id) => document.getElementById(id);
 const R = GEMTD_RULES;
@@ -72,12 +73,12 @@ export class GemHud extends LtwHud {
     this.hideTip();
     this.refresh(true);
   }
-  cardView(view) { return { sel: view.sel, placing: view.placing, aim: view.aim, tab: this.tabId, ecMenu: this.ecMenu }; }
+  cardView(view) { return { group: view.sel && view.sel.group ? activeOf(view.sel) : null, sel: view.sel, placing: view.placing, aim: view.aim, tab: this.tabId, ecMenu: this.ecMenu }; }
   commandsFor(view) {
     const cells = gemCard(this.mode.world, this.me, this.cardView(view));
     this.cells = cells;
     return cells.map((c) => c && {
-      ...c, sig: `${c.id}|${c.badge ?? ''}|${c.title}|${c.def ? c.def.id : ''}`,
+      ...c, sig: `${c.id}|${c.badge ?? ''}|${c.title}|${c.def ? c.def.id : ''}|${c.count !== undefined}`,
       run: () => this.mode.runCell(c),
     });
   }
@@ -262,6 +263,10 @@ export class GemHud extends LtwHud {
   // ---------------------------------------------------------------- info panel + portrait
   renderInfo(view) {
     const w = this.mode.world, sel = view.sel && view.sel.o, me = this.me, p = w.players[me];
+    if (view.sel && view.sel.group) {
+      const all = activeOf(view.sel), d = sel.def, sum = (f) => all.reduce((n, t) => n + f(t), 0);
+      return this.renderGroup(view.sel, d.rock || d.class === 'random' ? [] : [['Kills', sum(t => t.kills ?? 0)], ['Range', d.range || '–'], ['Upgrading', sum(t => (t.upgrade ? 1 : 0)) || '–']], ONE_ONLY);
+    }
     let html, key;
     if (sel && sel.def.class) {
       const d = sel.def, owner = w.players[sel.owner], f = w.fields[view.sel.slot];
@@ -354,7 +359,7 @@ export class GemHud extends LtwHud {
     switch (e.type) {
       case 'levelEnd': this.message(`Level ${e.level} done: <b>+${e.gold}</b> gold.`, '#d9c48c'); break;
       case 'extraChanced': this.message(`Extra Chance: <b>${esc(e.tower.def.name)}</b>!`, '#9dff7a'); break;
-      case 'upgraded': this.message(`<b>${esc(e.tower.def.name)}</b> is ready.`, '#9dff7a'); break;
+      case 'upgraded': this.repeat(`<b>${esc(e.tower.def.name)}</b> is ready.`, '#9dff7a'); break;
       case 'swap': this.message('Swapped.', '#a6d6ff'); break;
       case 'swapCancelled': this.message('The Swap is off: the Miner has its mana back.', '#a6d6ff'); break;
       case 'lost': this.announce('You have lost', `On level ${e.level}`); break;

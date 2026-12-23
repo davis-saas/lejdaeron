@@ -9,13 +9,13 @@
 // 'gemtd' or 'ttw', set with lobby.setOptions); the lobby has only the map's seats. The invite link names it
 // too (&map=..., which the netcode ignores), so the join screen shows it before the lobby answers.
 // Every name and chat line comes from other players: it is escaped before it goes into the page.
-import { screen, hideScreen, mapPicture, bindPictures } from './screens.js?v=81e39cbc57a8';
-import { MAP, onlineMapOf as mapOf, onlineOptions } from './maps.js?v=81e39cbc57a8';
-import { GEMTD_RULES } from '../data/gemtd.js?v=81e39cbc57a8';
-import { TTW_MAP, TTW_RULES, TTW_START } from '../data/ttw.js?v=81e39cbc57a8';
-import { PLAYER_HEX, PLAYER_TEXT, TTW_HEX, TTW_TEXT, DIFFICULTIES, DIFF_NAME, esc } from './common.js?v=81e39cbc57a8';
-import { LTW_COLORS, LTW_RULES } from '../data/ltw.js?v=81e39cbc57a8';
-import { clickWord } from './touch.js?v=81e39cbc57a8';
+import { screen, hideScreen, mapPicture, bindPictures } from './screens.js?v=699a447cb7ee';
+import { MAP, onlineMapOf as mapOf, onlineOptions } from './maps.js?v=699a447cb7ee';
+import { GEMTD_RULES } from '../data/gemtd.js?v=699a447cb7ee';
+import { TTW_MAP, TTW_RULES, TTW_START } from '../data/ttw.js?v=699a447cb7ee';
+import { PLAYER_HEX, PLAYER_TEXT, TTW_HEX, TTW_TEXT, DIFFICULTIES, DIFF_NAME, esc } from './common.js?v=699a447cb7ee';
+import { LTW_COLORS, LTW_RULES } from '../data/ltw.js?v=699a447cb7ee';
+import { clickWord } from './touch.js?v=699a447cb7ee';
 
 const $ = (id) => document.getElementById(id);
 const NAME_KEY = 'lejdaeron.name';
@@ -25,7 +25,7 @@ const GRACE = LTW_RULES.reconnectGrace;
 const REJOIN_WAIT = 15;      // seconds a rejoin after a lost connection looks for the host (it answers at once if it is there)
 const TRY_OTHER_NETWORK = 'Some school, office and mobile networks block direct connections between browsers. If it keeps failing, try another network (a phone hotspot works).';
 let net = null;
-const loadNet = async () => (net ||= await import('../net/session.js?v=81e39cbc57a8'));
+const loadNet = async () => (net ||= await import('../net/session.js?v=699a447cb7ee'));
 
 export class Online {
   // ltw: the LtwMode; gem: Gem TD's GemMode (a game by Gem TD's rules); ttw: Tropical Tower Wars' TtwMode; menu(): back to the map picker; enterGame(mode):

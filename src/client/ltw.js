@@ -6,25 +6,28 @@
 // banner shows while the host doesn't answer. The lobby and the screens after a lost connection are src/client/online.js.
 // A finger plays it too (src/client/touch.js): taps, long presses for what hovering shows, one finger to pan, two to
 // pinch, and buttons over the view for the zoom and the jumps that F1 and F2 make.
-import { createLocalSession } from '../session_local.js?v=81e39cbc57a8';
-import { FX } from '../fx.js?v=81e39cbc57a8';
-import { P, sx, sy } from '../render.js?v=81e39cbc57a8';
-import { SIN, TOP } from '../level.js?v=81e39cbc57a8';
-import { LTW_UNITS, LTW_RULES, LTW_TECH } from '../data/ltw.js?v=81e39cbc57a8';
-import { Camera } from './camera.js?v=81e39cbc57a8';
-import { Gestures, isTouch, lastInput, clickWord } from './touch.js?v=81e39cbc57a8';
-import { LaneRenderer } from './lanes.js?v=81e39cbc57a8';
-import { WorldRenderer, worldPlan } from './world.js?v=81e39cbc57a8';
-import { mapOf, areaWord } from './maps.js?v=81e39cbc57a8';
-import { LtwHud, TECH_TAB, mapClock } from './hud.js?v=81e39cbc57a8';
-import { screen, hideScreen, screenShown, slotsFor, settingsLine, bindSettings } from './screens.js?v=81e39cbc57a8';
-import { LIGHT, pixelRatio } from '../device.js?v=81e39cbc57a8';
-import { LANE_PITCH, LANE_X0, LANE_X1, LANE_Y0, LANE_Y1, laneDY, laneOrder, techArea, PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, ordinal, short, botNamed } from './common.js?v=81e39cbc57a8';
+// Several towers of mine are selected with a box (the left button held and dragged), a double click or tap on one (all of
+// its type in view) or Shift+click; the console's orders then go to every one of the active type: src/client/group.js.
+import { createLocalSession } from '../session_local.js?v=699a447cb7ee';
+import { FX } from '../fx.js?v=699a447cb7ee';
+import { P, sx, sy } from '../render.js?v=699a447cb7ee';
+import { SIN, TOP } from '../level.js?v=699a447cb7ee';
+import { LTW_UNITS, LTW_RULES, LTW_TECH } from '../data/ltw.js?v=699a447cb7ee';
+import { Camera } from './camera.js?v=699a447cb7ee';
+import { Gestures, isTouch, lastInput, clickWord } from './touch.js?v=699a447cb7ee';
+import { LaneRenderer } from './lanes.js?v=699a447cb7ee';
+import { WorldRenderer, worldPlan } from './world.js?v=699a447cb7ee';
+import { DRAG, BoxDrag, Orders, towersInBox, groupOf, activeOf, typeOf, withType, stepType, toggled, added, resolved, partText } from './group.js?v=699a447cb7ee';
+import { mapOf, areaWord } from './maps.js?v=699a447cb7ee';
+import { LtwHud, TECH_TAB, mapClock } from './hud.js?v=699a447cb7ee';
+import { screen, hideScreen, screenShown, slotsFor, settingsLine, bindSettings } from './screens.js?v=699a447cb7ee';
+import { LIGHT, pixelRatio } from '../device.js?v=699a447cb7ee';
+import { LANE_PITCH, LANE_X0, LANE_X1, LANE_Y0, LANE_Y1, laneDY, laneOrder, techArea, PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, ordinal, short, botNamed } from './common.js?v=699a447cb7ee';
 
 const $ = (id) => document.getElementById(id);
 const PAN = 1100;          // css px per second for the arrow keys and the screen edges
 const EDGE = 6;            // px from the window edge that pans the view
-const DRAG = 4;            // px a right or middle press moves before it counts as a drag
+const DOUBLE_TAP = 350;    // ms between two taps on a tower that select every one of its type in view
 const OUT_DELAY = 2500;    // ms between your elimination and the defeat screen
 const MAX_FX_PARTS = LIGHT ? 250 : 700;  // particles per lane (the light set: phones)
 const CROSSING = 3;        // seconds a selected creep that leaked is looked for in the next lane (it waits 1 s between)
@@ -34,11 +37,15 @@ const REPEAT_EVERY = 100;  // ms between the presses a held command-card key rep
 const LOST_WAIT = 1000;    // ms a tower of mine found gone waits for its 'destroyed' event (which names the attacker)
 const REPLY_WAIT = 1500;   // ms the answer to a chat command waits for the chat line itself to show (online)
 
+// Selecting many towers, as every mode's help says it (Gem TD: its own words for the orders).
+export const TOUCH_GROUP = 'Tap one of your towers twice to select all of its type in view: upgrade and sell then go to all of them.';
+export const MOUSE_GROUP = `<li class="mouse-keys">Hold the <b>left button</b> and drag a box over your towers to select many at once, or double-click one for all of its type in view. <b>Shift</b> adds more or takes one out. Upgrades and selling go to every tower of the lit type; <b>Tab</b> lights the next type.</li>`;
 // The menu's help: a touch screen shows its own lines and the ones for everyone, not the keys (style.css)
 const keysHelp = (online, area = 'lane') => `<ul class="ov-keys">
-  <li class="touch-keys">On a touch screen: tap a button or a unit. To build, tap a spot in your ${area}, then tap it again; always leave the creeps a path. Drag to move the view, pinch to zoom, hold a button or a unit for its details. The buttons at the edge of the view zoom and show your ${area} and the ${area} your creeps go to.</li>
+  <li class="touch-keys">On a touch screen: tap a button or a unit. To build, tap a spot in your ${area}, then tap it again; always leave the creeps a path. ${TOUCH_GROUP} Drag to move the view, pinch to zoom, hold a button or a unit for its details. The buttons at the edge of the view zoom and show your ${area} and the ${area} your creeps go to.</li>
   <li class="mouse-keys"><b>Q</b> <b>W</b> <b>E</b> build Archer, Sharp or Elemental towers in your ${area}. <b>Shift</b> (or the Keep building button) keeps building. Always leave the creeps a path.</li>
   <li class="mouse-keys">Select a tower for its upgrades. <b>X</b> sells it.</li>
+  ${MOUSE_GROUP}
   <li class="mouse-keys"><b>Tab</b> switches between Build, the three shrines, Tech and the Arcade. The grid keys <b>Q W E R</b> / <b>A S D F</b> / <b>Z X C V</b> send creeps to the next player.</li>
   <li><b>Tech</b> turns a wisp into an element building, which unlocks tower upgrades. The <b>Arcade</b> sells lumber and trains more wisps.</li>
   <li class="mouse-keys">Pan with the arrow keys, the screen edges or a right or middle drag, zoom with the wheel or the <b>+</b> <b>−</b> by the minimap. <b>Home</b> or <b>F1</b> shows your ${area}, <b>F2</b> the ${area} your creeps go to.</li>
@@ -55,6 +62,10 @@ export class LtwMode {
     this.touch = null;   // logical px under the last finger, where there is no mouse (placing: the tower's spot)
     this.armed = null;   // { X, Y, slot, c, r }: the spot a finger picked for the tower (a second tap there builds it)
     this.listeners = []; this.focus = null;
+    this.lastPick = null; this.lastTap = null;   // my tower under the last click (its id) and the last tap ({ id, at })
+    this.box = new BoxDrag({ view: () => this.view, toWorld: (x, y) => { const q = this.localXY(x, y); return this.cam.toWorld(q.x, q.y); },
+      done: (rect, press) => this.boxed(rect, press), click: (press) => { if (press.shift && press.tower) this.pickMore(press.tower); },
+      undo: (press) => { if (!press.shift) this.setSel(press.was); } });
     this.actions = {
       view: () => this.view,
       place: (def) => this.place(def),
@@ -66,6 +77,8 @@ export class LtwMode {
       tech: (id) => this.cmd({ type: 'tech', id }),
       arcade: (item) => this.cmd({ type: 'arcade', item }),
       destroy: (o) => this.destroy(o),
+      order: (o) => this.groupOrder(o),            // one order to many towers
+      groupType: (id) => this.setSel(withType(this.view.sel, id)),   // a chip of the info panel
       togglePause: () => this.togglePause(),
       setSpeed: (n) => this.setSpeed(n),
       menu: () => this.pauseMenu(),
@@ -93,6 +106,8 @@ export class LtwMode {
     this.renderer = this.rendererFor(mapId);
     this.isWorld = mapId !== 'ltw';
     this.session = session; this.me = session.me; this.online = online;
+    this.orders = new Orders({ send: (op) => this.session.command(op), instant: session.kind === 'local' });
+    this.box.d = null; this.lastPick = null; this.lastTap = null;
     this.watched = null; this.netInfo = null; this.lostSince = null; this.leaving = false; this.inMenu = false;
     const w = session.world, me = this.me;
     this.order = laneOrder(w, me);
@@ -181,6 +196,7 @@ export class LtwMode {
     if (!this.active) return;
     this.active = false;
     this.closeChat();
+    this.orders.cancel(); this.box.cancel(false);
     this.unbind();
     if (this.session) this.session.close();
     if (this.hud) { this.hud.hideTip(); this.hud.hint(''); }
@@ -206,8 +222,11 @@ export class LtwMode {
   draw() { this.renderer.draw(this.world, this.order, this.cam, this.view, this.fxs, this.world.time + this.overT); }
 
   // ---------------------------------------------------------------- commands
+  // a command of the player's own, counted against the budget the group orders keep to; it overrules what a group order
+  // has not sent to the same tower yet (src/client/group.js Orders)
+  send(op) { if (op.type !== 'chat') this.orders.note(op); return this.session.command(op); }
   cmd(op) {
-    return this.session.command(op).then((r) => {
+    return this.send(op).then((r) => {
       if (!r.ok && r.why) this.hud.error(r.why);
       if (this.active) this.hud.refresh(true);
       return r;
@@ -225,7 +244,7 @@ export class LtwMode {
     const h = this.view.hover, def = this.view.placing;
     if (!h || !def) return;
     if (h.slot !== this.me) return this.hud.error("Can't build there.");
-    this.session.command({ type: 'build', id: def.id, c: h.c, r: h.r }).then((r) => {
+    this.send({ type: 'build', id: def.id, c: h.c, r: h.r }).then((r) => {
       if (!this.active) return;
       if (!r.ok) { this.hud.error(r.why); if (r.why === 'Not enough gold.') this.actions.cancel(); return; }
       if (!(keep || this.view.shift || this.view.keep)) {
@@ -242,10 +261,37 @@ export class LtwMode {
   // Destroy (the command card's, after its confirmation): no refund, as '-destroy'.
   destroy(o) {
     if (!o) return;
+    if (Array.isArray(o)) { for (const t of o) this.destroying.add(t.id); return this.cmd({ type: 'destroy', towers: o.map(t => t.id) }); }
     if (o.def.tech) return this.cmd({ type: 'destroy', tech: [o.techId] });
     this.destroying.add(o.id);
     return this.cmd({ type: 'destroy', tower: o.id });
   }
+  // One order to many towers: { key (pressed again while it is still going out, it is given only to the towers it is not yet on its way to), verb (for the
+  // message), ops: [commands with a tower's id], of: how many towers could take it, short: what the gold did not reach
+  // for, follow: the ones that took it lead the selection (upgrades: pressing again goes on up the line) }.
+  groupOrder({ key, verb, ops, of = ops.length, short = null, follow = false }) {
+    const from = this.view.sel && typeOf(this.view.sel.o), n = ops.length;
+    ops = this.orders.fresh(key, ops); of -= n - ops.length;
+    if (!ops.length) return;
+    const sent = this.orders.run(key, ops, { first: ops[0].type === 'cancel' || ops[0].type === 'sell' });
+    const lead = (ids, any) => {
+      const s = this.view.sel;
+      if (!follow || !s || !s.group || typeOf(s.o) !== from || ids.includes(s.o.id)) return;
+      const t = s.group.find(t => ids.includes(t.id) && (any || typeOf(t) === from));
+      if (t) this.view.sel = { ...s, o: t };
+    };
+    lead([ops[0].tower], false);
+    return sent.then((r) => {
+      if (!this.active || r.cancelled) return r;
+      this.synced();
+      if (!r.done.length && r.why) this.hud.error(r.why);
+      else if (r.done.length < of && (r.done.length || !r.cut)) this.hud.repeat(partText(verb, r.done.length, of, r.why || (r.cut ? 'Stopped.' : short)), '#ffb08a');
+      if (r.done.length) lead(r.done.map(o => o.tower), true);
+      this.hud.refresh(true);
+      return r;
+    });
+  }
+  synced() {}   // (Tropical Tower Wars: its view of the match catches up with the commands just run)
 
   // ---------------------------------------------------------------- chat
   // WC3's chat line: Enter (or the Chat button) opens it, Enter sends, Escape cancels. A line goes through the
@@ -266,7 +312,7 @@ export class LtwMode {
   // a chat line as the session's command, with the current selection where the map's commands use it
   chatOp(text) {
     const op = { type: 'chat', text }, s = this.view.sel;
-    if (s && s.slot === this.me && s.o.def.upgrades) op.towers = [s.o.id];
+    if (s && s.slot === this.me && s.o.def.upgrades) op.towers = activeOf(s).map(t => t.id);
     if (s && s.slot === this.me && s.o.def.tech) op.tech = [s.o.techId];
     return op;
   }
@@ -275,7 +321,7 @@ export class LtwMode {
     this.closeChat();
     if (!text.trim()) return;
     const op = this.chatOp(text);
-    if (op.towers && /^-destroy$/i.test(text)) for (const id of op.towers) this.destroying.add(id);
+    if (op.towers && /^-destroy$/i.test(text)) { for (const id of op.towers) this.destroying.add(id); this.orders.overrule(op.towers); }
     // The line comes back as a 'chat' event; online that is when the world clock reaches it, after the command's
     // answer, so a note about the command waits for its line (or REPLY_WAIT at most).
     const line = { reply: null, at: performance.now() };
@@ -396,7 +442,8 @@ export class LtwMode {
     this.on(window, 'mouseup', (ev) => this.up(ev));
     this.on(window, 'keydown', (ev) => this.keydown(ev));
     this.on(window, 'keyup', (ev) => { this.keys.delete(ev.key); if (ev.key === 'Shift') this.view.shift = false; });
-    this.on(window, 'blur', () => { this.keys.clear(); this.edgeOk = false; this.view.shift = false; });
+    this.on(document, 'selectstart', (ev) => { if (this.box.d) ev.preventDefault(); });   // a box dragged over the console selects no text
+    this.on(window, 'blur', () => { this.keys.clear(); this.edgeOk = false; this.view.shift = false; this.box.cancel(); });
     this.on(document.documentElement, 'mouseleave', () => { this.edgeOk = false; });
     this.on(document.documentElement, 'mouseenter', () => { this.edgeOk = true; });
     // the minimap: a press jumps the view there, a drag moves it along (a finger stays with the element it touched)
@@ -451,6 +498,7 @@ export class LtwMode {
   }
   move(ev) {
     if (this.mmDrag) { if (ev.buttons & 1) this.minimapJump(ev); else this.mmDrag = false; }
+    this.box.move(ev.clientX, ev.clientY, !!(ev.buttons & 1));
     const d = this.drag;
     if (d) {
       const dx = ev.clientX - d.x, dy = ev.clientY - d.y;
@@ -468,9 +516,17 @@ export class LtwMode {
     }
     if (ev.button !== 0) return;
     this.mouse = this.local(ev); this.touch = null; this.hover();
-    if (this.view.placing) return this.build(ev.shiftKey);
-    this.select();
+    const v = this.view, t = this.mineAt(), before = this.lastPick;
+    this.lastPick = null;
+    if (v.placing) return this.build(ev.shiftKey);
+    if (v.aim) return this.select();   // (Gem TD: this click picks a tower to swap)
+    const was = v.sel;
+    this.lastPick = t ? t.id : null;
+    // Shift waits for the release: a click adds or takes out the tower, a drag adds a box of them
+    if (!ev.shiftKey) { if (t && !this.hit.creep && (ev.ctrlKey || ev.metaKey || (ev.detail >= 2 && before === t.id))) this.pickAlike(t); else { this.hud.confirm = null; this.select(); } }
+    this.box.start(ev.clientX, ev.clientY, { shift: ev.shiftKey, tower: t, was, hit: this.hitAny() });
   }
+  hitAny() { const h = this.hit; return !!(h && (h.creep || h.tower || h.tech)); }   // something under the pointer that a click picks
   // a click (or a tap) on what is under the pointer
   select() {
     const hit = this.hit;
@@ -480,6 +536,41 @@ export class LtwMode {
     if (hit && hit.tech && !hit.tech.id && hit.techSlot === this.me && this.hud.tab !== TECH_TAB) this.hud.setTab(TECH_TAB);
     this.hud.refresh(true);
   }
+  // ---------------------------------------------------------------- many towers (src/client/group.js)
+  // What a mode calls a tower, and which of them are mine to select in a box.
+  isTower(o) { return !!(o && o.def.upgrades); }
+  isMine(slot, o) { return slot === this.me && this.isTower(o); }
+  myTowers() { return this.world.lanes[this.me].towers; }
+  mineAt() { const h = this.hit; return h && h.tower && this.isMine(h.towerSlot, h.tower) ? h.tower : null; }   // my tower under the pointer
+  // a tower's middle and its base tile, in logical world px (a slate stands off the grid, so not from its tile)
+  posOf(t) { return this.renderer.areaXY(this.me, t.x, t.y, this.index.get(this.me)); }
+  rectOf(t) { const i = this.index.get(this.me), r = this.renderer; return [...r.areaXY(this.me, t.x - 0.5, t.y - 0.5, i), ...r.areaXY(this.me, t.x + 0.5, t.y + 0.5, i)]; }
+  setSel(sel) { this.view.sel = sel; this.hud.confirm = null; this.hud.refresh(true); }
+  // a box let go: my towers in it (none: nothing is selected); with Shift they join the ones there are
+  boxed(rect, { shift, at }) {
+    const list = towersInBox(this.myTowers(), t => this.rectOf(t), rect), opts = { at, posOf: (t) => this.posOf(t) }, s = this.view.sel;
+    if (shift && !list.length) return;
+    this.setSel(shift ? added(s && this.isMine(s.slot, s.o) ? s : null, this.me, list, opts) : groupOf(this.me, list, opts));
+  }
+  // Shift+click: one tower more, or one less
+  pickMore(t) { const s = this.view.sel; this.setSel(toggled(s && this.isMine(s.slot, s.o) ? s : null, this.me, t)); }
+  // a double click or tap, Ctrl+click: every tower of mine of this type in view, this one leading
+  pickAlike(t) {
+    const same = this.myTowers().filter(o => typeOf(o) === typeOf(t)), [X, Y] = this.posOf(t);
+    const seen = towersInBox(same, o => this.rectOf(o), this.cam.rect());
+    this.setSel(groupOf(this.me, seen.includes(t) ? seen : [t, ...seen], { at: { X, Y }, posOf: (o) => this.posOf(o) }));
+  }
+  // a group on its live towers (a frame that changes nothing allocates nothing); whether there is a group
+  resolveGroup() {
+    const s = this.view.sel;
+    if (!s || !s.group) return false;
+    const by = (this.byId ||= new Map()), L = this.world.lanes[s.slot];
+    by.clear();
+    if (L) for (const t of L.towers) by.set(t.id, t);
+    this.view.sel = resolved(s, by);
+    by.clear();
+    return true;
+  }
   // ---------------------------------------------------------------- touch
   // The finger's point (client px) is what the mouse would be pointing at.
   touchAt(p) { const q = this.localXY(p.x, p.y); this.mouse = null; this.touch = this.cam.toWorld(q.x, q.y); this.hover(); }
@@ -487,7 +578,15 @@ export class LtwMode {
   tap(p) {
     const v = this.view;
     this.touchAt(p);
-    if (!v.placing) { this.select(); this.touch = null; this.hover(); return; }
+    if (!v.placing) {
+      const t = v.aim ? null : this.mineAt(), now = performance.now(), last = this.lastTap;
+      this.lastTap = t ? { id: t.id, at: now } : null;
+      this.hud.confirm = null;
+      if (t && last && last.id === t.id && now - last.at < DOUBLE_TAP) this.pickAlike(t); else this.select();
+      this.touch = null; this.hover();
+      return;
+    }
+    this.lastTap = null;
     const h = v.hover, a = this.armed;
     if (h && a && a.slot === h.slot && a.c === h.c && a.r === h.r) { this.armed = null; return this.build(false); }
     this.armed = h ? { X: this.touch.X, Y: this.touch.Y, slot: h.slot, c: h.c, r: h.r } : null;
@@ -506,11 +605,11 @@ export class LtwMode {
     if (o) this.hud.objectTip(o, p.x, p.y); else this.hud.hideTip();
   }
   up(ev) {
-    if (ev.button === 0) this.mmDrag = false;
+    if (ev.button === 0) { this.mmDrag = false; this.box.release(); }
     const d = this.drag;
     if (!d || ev.button !== d.button) return;
     this.drag = null;
-    if (!d.moved && d.button === 2) this.back();
+    if (!d.moved && d.button === 2 && !this.box.cancel()) this.back();
   }
   // right click or Esc: drop a Destroy waiting for its confirmation, stop placing, else drop the selection
   back() {
@@ -555,16 +654,23 @@ export class LtwMode {
     }
     if (k === 'F10') { ev.preventDefault(); return this.pauseMenu(); }
     if (k === 'Enter') { ev.preventDefault(); return this.openChat(); }
-    if (k === 'Escape') return this.back();
+    if (k === 'Escape') { if (!this.box.cancel()) this.back(); return; }
     if (k === 'Home' || k === 'F1') { ev.preventDefault(); return this.jumpTo(this.me); }
     if (k === 'F2') { ev.preventDefault(); return this.jumpTarget(); }
     if (k.startsWith('Arrow')) { ev.preventDefault(); this.keys.add(k); return; }
-    if (k === 'Tab') { ev.preventDefault(); return this.hud.setTab(this.hud.tab + (ev.shiftKey ? -1 : 1)); }
+    if (k === 'Tab') {   // a group of several types: the next one is the active one; else the card's tabs
+      ev.preventDefault();
+      const next = stepType(v.sel, ev.shiftKey ? -1 : 1);
+      if (next) return this.setSel(next);
+      return this.hud.setTab(this.hud.tab + (ev.shiftKey ? -1 : 1));
+    }
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
     if (this.session.kind === 'local') {
       if (k === 'p' || k === 'P') return this.togglePause();
       if (k === '1' || k === '2' || k === '3') return this.setSpeed(+k);
     }
+    if (ev.repeat && this.hud.confirm) { ev.preventDefault(); return; }   // a held key never answers its own question
+    if ((k === 'Delete' || k === 'Backspace') && v.sel && v.sel.group) return this.hud.pressAsk('sell');
     if ((k === 'Delete' || k === 'Backspace') && v.sel && v.sel.o.def.upgrades && v.sel.slot === this.me) return this.actions.sell(v.sel.o);
     if (k.length === 1) {
       // a held key presses its button again at the keyboard's repeat rate, here at most every REPEAT_EVERY ms
@@ -591,6 +697,7 @@ export class LtwMode {
   // Keep the selection on the live object: towers by id in their lane, creeps by id across lanes (they keep their id
   // when they walk into the next lane).
   resolveSelection() {
+    if (this.resolveGroup()) return;
     const s = this.view.sel;
     if (!s) return;
     const w = this.world;
@@ -624,6 +731,7 @@ export class LtwMode {
     const sdt = s.paused ? 0 : dt * (s.speed || 1);
     this.clock += sdt;
     if (w.phase === 'over') this.overT += sdt;
+    if (this.orders.live.size && (w.phase === 'over' || isOut(this.seatOf(this.mySlot())))) this.orders.cancel();
 
     // camera: keys, screen edges, zoom easing
     let dx = 0, dy = 0;
@@ -636,6 +744,7 @@ export class LtwMode {
     }
     if (dx || dy) { cam.pan(dx * PAN * dt, dy * PAN * dt); this.focus = null; this.hover(); }
     if (cam.zooming) { cam.update(dt); this.hover(); }
+    if (screenShown() || this.view.placing || this.view.aim) this.box.cancel(screenShown()); else this.box.follow();
     if (this.online) this.onlineFrame();
 
     // lanes in view get effects; the others just drop their events
@@ -723,7 +832,7 @@ export class LtwMode {
     }
     this.mine.clear();
     for (const t of lane.towers) this.mine.set(t.id, t);
-    if (this.destroying.size > 64) this.destroying.clear();
+    if (this.destroying.size > 1024) this.destroying.clear();   // (a group's Destroy names a whole lane)
   }
   // The map messages sit bottom left, as in WC3, but step past the spawn waygate (and the tech area) when that end of
   // a lane is in view; the name plates in turn keep out of the messages (view.avoid) and out from under the build
@@ -814,6 +923,9 @@ function worldLevels(r, vw, vh) {
   const [x0, y0, x1, y1] = r.worldRect(), fit = Math.max(2, Math.min(vw / ((x1 - x0) / P), vh / ((y1 - y0) / P)));
   return [Math.min(fit, 20), ...[26, 36, 48, 62].filter(z => z > Math.min(fit, 20) * 1.15)];
 }
+
+// A player who is out gives no more orders.
+const isOut = (p) => !p || p.alive === false || p.playing === false || !!p.left || !!p.lost;
 
 function setHtml(e, html) { if (e.dataset.v !== html) { e.dataset.v = html; e.innerHTML = html; } }
 

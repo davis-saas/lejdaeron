@@ -12,15 +12,16 @@
 //     chat line the map parses);
 //   - the race pick screen: the four summoning shrines and their races (src/client/ttw.js opens it);
 //   - the info panel, the portrait, the minimap (towers in their owner's colour), the map's messages.
-import { LtwHud } from './hud.js?v=81e39cbc57a8';
-import { ARMOR_NAME, placeTip, cardTipRect } from '../ui.js?v=81e39cbc57a8';
-import { TTW_RACES, TTW_RESEARCHES } from '../data/ttw_races.js?v=81e39cbc57a8';
-import { TTW_SHRINES, TTW_RULES } from '../data/ttw.js?v=81e39cbc57a8';
-import { ttwCard, ttwTabs, boardModel, titleLine, nextRoundIn, modeLine, modeText, unitLines, commands } from './ttw_card.js?v=81e39cbc57a8';
-import { TTW_HEX as PLAYER_HEX, TTW_TEXT as PLAYER_TEXT, DIFF_NAME, esc, clock, short } from './common.js?v=81e39cbc57a8';
-import { lastInput, phone } from './touch.js?v=81e39cbc57a8';
-import { pixelRatio } from '../device.js?v=81e39cbc57a8';
-import { TPS } from '../match_base.js?v=81e39cbc57a8';
+import { LtwHud } from './hud.js?v=699a447cb7ee';
+import { ARMOR_NAME, placeTip, cardTipRect } from '../ui.js?v=699a447cb7ee';
+import { TTW_RACES, TTW_RESEARCHES } from '../data/ttw_races.js?v=699a447cb7ee';
+import { TTW_SHRINES, TTW_RULES } from '../data/ttw.js?v=699a447cb7ee';
+import { ttwCard, ttwTabs, boardModel, titleLine, nextRoundIn, modeLine, modeText, unitLines, commands } from './ttw_card.js?v=699a447cb7ee';
+import { TTW_HEX as PLAYER_HEX, TTW_TEXT as PLAYER_TEXT, DIFF_NAME, esc, clock, short } from './common.js?v=699a447cb7ee';
+import { lastInput, phone } from './touch.js?v=699a447cb7ee';
+import { activeOf } from './group.js?v=699a447cb7ee';
+import { pixelRatio } from '../device.js?v=699a447cb7ee';
+import { TPS } from '../match_base.js?v=699a447cb7ee';
 
 const $ = (id) => document.getElementById(id);
 function setText(e, v) { if (!e) return; const s = String(v); if (e.textContent !== s) e.textContent = s; }
@@ -67,12 +68,12 @@ export class TtwHud extends LtwHud {
     this.hideTip();
     this.refresh(true);
   }
-  cardView(view) { return { tab: this.tabId, sel: view.sel && view.sel.o && view.sel.o.def.upgrades ? { o: view.sel.o._o || view.sel.o } : null, placing: view.placing, keep: view.keep }; }
+  cardView(view) { return { group: view.sel && view.sel.group ? activeOf(view.sel).map(t => t._o || t) : null, asked: this.asked(view.sel), tab: this.tabId, sel: view.sel && view.sel.o && view.sel.o.def.upgrades ? { o: view.sel.o._o || view.sel.o } : null, placing: view.placing, keep: view.keep }; }
   commandsFor(view) {
     const cells = ttwCard(this.m, this.slot, this.cardView(view));
     this.cells = cells;
     return cells.map((c) => c && { ...c, def: c.def || (c.race ? this.mode.towerDefOf(TTW_RACES[c.race].towers[0]) : undefined),
-      sig: `${c.id}|${c.title}|${c.def ? c.def.id : ''}|${c.cost}|${c.lumber || 0}`, run: () => this.mode.runCell(c) });
+      sig: `${c.id}|${c.title}|${c.def ? c.def.id : ''}|${c.cost}|${c.lumber || 0}|${c.count !== undefined}`, run: () => this.mode.runCell(c) });
   }
   renderCommands(view) {
     super.renderCommands(view);
@@ -204,6 +205,11 @@ export class TtwHud extends LtwHud {
   // ---------------------------------------------------------------- info panel and portrait
   renderInfo(view) {
     const m = this.m, sel = view.sel && view.sel.o, p = m.players[this.slot];
+    if (view.sel && view.sel.group) {
+      const all = activeOf(view.sel).map(t => t._o || t), sum = (f) => all.reduce((n, t) => n + f(t), 0);
+      return this.renderGroup(view.sel, [['Kills', sum(t => t.kills ?? 0)], ['Sell for', sum(t => (t.def.sellable ? Math.floor(t.sellValue) : 0))], ['Food', sum(t => t.def.food || 0)],
+        ['Being built', sum(t => (t.building > 0 ? 1 : 0)) || '–']]);
+    }
     let html, key;
     if (sel && sel.def.upgrades) {
       const t = sel._o || sel, d = t.def, owner = m.players[t.owner], sale = owner && owner.sales.find(s => s.tower === t);
@@ -323,7 +329,7 @@ export class TtwHud extends LtwHud {
       case 'explode': if (e.team === myTeam) this.repeat(`A blocked <b>${esc(this.mode.creepName(e.unit))}</b> exploded${e.towers ? ` and took ${e.towers} tower${e.towers === 1 ? '' : 's'}` : ''}${m.training ? '' : ': a life lost'}.`, '#ff9a6a'); break;
       case 'research': if (e.slot === me) this.message(`<b>${esc(TTW_RESEARCHES[e.id].name)}</b> researched.`, '#9dff7a'); break;
       case 'shrine': if (e.slot === me) this.message(`Your ${e.kind === 'boss' ? 'Boss Shrine' : 'Shrine'} is at level ${e.level}.`, '#9dff7a'); break;
-      case 'built': if (e.slot === me) this.message(`<b>${esc(e.tower.def.name)}</b> is ready.`, '#a6d6ff', 'quiet'); break;
+      case 'built': if (e.slot === me) this.repeat(`<b>${esc(e.tower.def.name)}</b> is ready.`, '#a6d6ff', 'quiet'); break;
       case 'catchUp': if (e.slot === me) this.message(`Catch-up gold: <b>+${e.gold}</b>.`, '#d9c48c'); break;
       case 'generator': if (e.slot === me) this.message(`Money Generator level ${e.level}.`, '#d9c48c'); break;
       case 'vault': if (m.players[e.slot] && m.players[e.slot].team === myTeam) this.message(`${who(e.slot)} cast <b>${esc(this.mode.spellName(e.spell))}</b>.`, '#a6d6ff'); break;

@@ -1,12 +1,13 @@
 // Warcraft III Reforged-style console: resources, minimap, animated portrait + info, command card, tooltips, messages.
 // The chrome itself (frames, plates, buttons) is CSS over Blender-rendered images in assets/v2/ui/ (see style.css).
-import { TOWERS, BUILD_ROOTS, CREEPS, RULES, LEVELS, avgDamage, typeFactor } from './game.js?v=81e39cbc57a8';
-import { TILE, COLS, ROWS, SCREEN_W, SCREEN_H } from './level.js?v=81e39cbc57a8';
-import { W, H, K, sx, sy } from './render.js?v=81e39cbc57a8';
-import { tipButton, heldClick, lastInput, clickWord, phone } from './client/touch.js?v=81e39cbc57a8';
-import { src } from './assets.js?v=81e39cbc57a8';
-import { pixelRatio } from './device.js?v=81e39cbc57a8';
-import { artKey } from './defs.js?v=81e39cbc57a8';
+import { TOWERS, BUILD_ROOTS, CREEPS, RULES, LEVELS, avgDamage, typeFactor } from './game.js?v=699a447cb7ee';
+import { TILE, COLS, ROWS, SCREEN_W, SCREEN_H } from './level.js?v=699a447cb7ee';
+import { W, H, K, sx, sy } from './render.js?v=699a447cb7ee';
+import { tipButton, heldClick, lastInput, clickWord, phone } from './client/touch.js?v=699a447cb7ee';
+import { activeOf, typesOf, priceLines, towersText } from './client/group.js?v=699a447cb7ee';
+import { src } from './assets.js?v=699a447cb7ee';
+import { pixelRatio } from './device.js?v=699a447cb7ee';
+import { artKey } from './defs.js?v=699a447cb7ee';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -20,6 +21,7 @@ const BUILD_KEYS = { h003: 'A', h000: 'S', h008: 'E' };
 export class UI {
   constructor(game, renderer, actions) {
     this.g = game; this.r = renderer; this.act = actions; this.man = renderer.man;
+    this.confirm = null;   // { key, kind, name }: a Sell of a group (Line Tower Wars: a Destroy too) waiting for its second click
     this.icons = new Map(); this.cmds = []; this.msgs = []; this.lastInfo = ''; this.mmTimer = 0;
     this.portrait = $('portrait').getContext('2d');
     this.mm = $('minimap');
@@ -138,6 +140,18 @@ export class UI {
       list[11] = { glyph: 'cancel', key: 'Esc', title: 'Cancel', lines: ['Stop placing towers.'], run: () => this.act.cancel() };
       return list;
     }
+    const asked = this.asked(view.sel);
+    if (view.sel && view.sel.group) {   // many towers: the orders go to every one of the active type (src/client/group.js)
+      const all = activeOf(view.sel), value = all.reduce((n, t) => n + g.sellValue(t), 0);
+      if (!asked) sel.def.upgrades.forEach((id, i) => {
+        const def = TOWERS[id], p = this.act.upgradePlan(all, id);
+        list[i] = { sig: 'g:' + id, def, key: UPGRADE_KEYS[i], cost: def.cost, count: `×${p.able || all.length}`, off: !p.go.length && p.why !== 'Not enough gold.', why: p.why, title: 'Upgrade to ' + def.name,
+          upgrade: true, more: priceLines(p, { gold: def.cost }), run: () => this.act.upgradeMany(all, id) };
+      });
+      list[11] = { ...this.askCell('sell', all.length, value, asked), run: () => { if (asked) { this.confirm = null; this.act.sellMany(all); } else this.ask(view.sel, 'sell'); } };
+      if (asked) list[10] = this.keepCell(all.length);
+      return list;
+    }
     if (sel && sel.def && sel.def.upgrades) {
       sel.def.upgrades.forEach((id, i) => {
         const def = TOWERS[id];
@@ -157,20 +171,43 @@ export class UI {
     }
     return list;
   }
+  // ---------------------------------------------------------------- a group's Sell and Destroy (every mode's card)
+  // What is being asked about this selection ('sell' | 'destroy'), or null; an answer nobody waits for any more is dropped.
+  askKey(sel) { return sel && sel.group ? 'group:' + sel.o.def.id : null; }
+  asked(sel) {
+    const c = this.confirm, key = this.askKey(sel);
+    if (c && c.key !== key) this.confirm = null;
+    return key && this.confirm ? this.confirm.kind : null;
+  }
+  ask(sel, kind) { this.confirm = { key: this.askKey(sel), kind, name: sel.o.def.name }; }
+  // Sell for n towers, before and after its first click.
+  askCell(kind, n, gold, armed) {
+    return { sig: `g:${kind}:${!!armed}:${n}`, ask: kind, glyph: 'sell', key: 'X', armed: !!armed, count: `×${n}`, title: armed ? `Sell ${towersText(n)}?` : `Sell ${towersText(n)}`,
+      lines: [armed ? `${clickWord()} again to sell ${n === 1 ? 'it' : 'them'} for <b>${gold}</b> gold.` : `Returns <b>${gold}</b> gold in all. Asks again first.`] };
+  }
+  keepCell(n) { return { sig: 'g:keep', glyph: 'cancel', key: 'Esc', title: 'Cancel', lines: [`Keep the ${towersText(n)}.`], run: () => { this.confirm = null; } }; }
+  // the Delete key on a group: what its Sell button does
+  pressAsk(kind) {
+    this.renderCommands(this.act.view());
+    const c = this.cmds.find(c => c && c.ask === kind);
+    if (c) { c.run(); this.refresh(true); }
+    return !!c;
+  }
   renderCommands(view) {
     this.cmds = this.commandsFor(view);
     const buttons = $('commands').children;
     this.cmds.forEach((c, i) => {
       const b = buttons[i];
-      const sig = c ? `${c.sig || (c.def ? c.def.id : c.glyph)}|${c.key}|${c.cost !== undefined && this.g.gold < c.cost}` : '';
+      const sig = c ? `${c.sig || (c.def ? c.def.id : c.glyph)}|${c.key}|${c.cost !== undefined && this.g.gold < c.cost}|${c.count || ''}|${!!c.off}` : '';
       if (b.dataset.sig === sig) return;
       b.dataset.sig = sig;
       b.innerHTML = '';
-      b.className = 'cmd' + (c ? '' : ' empty') + (c && c.cost !== undefined && this.g.gold < c.cost ? ' poor' : '') + (c && ((view.placing && c.def === view.placing) || c.on) ? ' active' : '');
+      b.className = 'cmd' + (c ? '' : ' empty') + (c && c.cost !== undefined && this.g.gold < c.cost ? ' poor' : '') + (c && ((view.placing && c.def === view.placing) || c.on) ? ' active' : '') + (c && c.armed ? ' armed' : '') + (c && c.off ? ' off' : '');
       if (!c) return;
       b.appendChild(c.def ? this.icon(c.def) : this.glyph(c.glyph));
       if (c.key) b.insertAdjacentHTML('beforeend', `<span class="hk">${c.key === 'Esc' ? '' : c.key}</span>`);
       if (c.cost) b.insertAdjacentHTML('beforeend', `<span class="cost">${c.cost}</span>`);
+      if (c.count) b.insertAdjacentHTML('beforeend', `<span class="cnt">${c.count}</span>`);
     });
   }
   hotkey(key, view) {
@@ -202,9 +239,10 @@ export class UI {
     let html = `<div class="t-title">${esc(c.title)}${c.key && c.key !== 'Esc' ? ` (<u>${c.key}</u>)` : ''}</div>`;
     if (c.cost !== undefined) html += `<div class="t-cost ${this.g.gold < c.cost ? 'poor' : ''}"><i class="ico ico-gold"></i>${c.cost === 0 ? 'Free' : c.cost}</div>`;
     const lines = c.def ? this.towerLines(c.def, c.upgrade ? this.act.view().selected.def : null) : (c.lines || []);
-    html += lines.map(l => `<div class="t-line">${l}</div>`).join('');
+    html += [...lines, ...(c.more || [])].map(l => `<div class="t-line">${l}</div>`).join('');
     const note = c.def ? mapNote(c.def) : '';
     if (note) html += `<div class="t-note">${esc(note)}</div>`;
+    if (c.why) html += `<div class="t-why">${esc(c.why)}</div>`;
     t.innerHTML = html;
     t.classList.add('show');
     placeTip(t, cardTipRect(el));
@@ -235,8 +273,31 @@ export class UI {
   }
 
   // ---------------------------------------------------------------- info panel + portrait
+  // A group (every mode): how many towers, a chip for each type with its count (the one the orders go to is lit, a
+  // click lights another), and the mode's figures for the lit type: [[label, value]]. The figures alone change under
+  // the pointer: chips made again under a press would swallow the click.
+  renderGroup(sel, figures, note = '') {
+    const types = typesOf(sel), n = sel.group.length;
+    const key = `g${n}:${types.map(t => `${t.id}*${t.n}${t.on ? '!' : ''}`).join()}:${figures.length}:${note}`, box = $('info'), fresh = key !== this.lastInfo;
+    if (fresh) {
+      const how = types.length < 2 ? 'Orders go to all of them' : `Orders go to the lit type${lastInput() === 'touch' ? '' : ' (<b>Tab</b>: the next one)'}`;
+      box.innerHTML = `<h2>${towersText(n)} selected</h2><div class="tier g-how">${how}</div><div class="chips">${types.map(t =>
+        `<button class="chip${t.on ? ' on' : ''}" data-type="${esc(t.id)}" aria-pressed="${t.on}">${t.n} ${esc(t.name)}</button>`).join('')}</div>`
+        + `<div class="stats">${figures.map(([l]) => `<div><span>${esc(l)}</span><b></b></div>`).join('')}</div>${note ? `<div class="g-note">${esc(note)}</div>` : ''}`;
+      for (const b of box.querySelectorAll('.chip')) b.onclick = (ev) => { ev.stopPropagation(); this.act.groupType(b.dataset.type); };   // (not the panel's own click: a phone opens it)
+      this.lastInfo = key;
+    }
+    box.querySelectorAll('.stats b').forEach((b, i) => { const s = String(figures[i][1]); if (b.textContent !== s) b.textContent = s; });
+    if (fresh) this.fitInfo();
+  }
   renderInfo(view) {
     const g = this.g, sel = view.selected;
+    if (view.sel && view.sel.group) {
+      const all = activeOf(view.sel), d = sel.def, sum = (f) => all.reduce((n, t) => n + f(t), 0), busy = sum(t => (t.building > 0 ? 1 : 0));
+      this.renderGroup(view.sel, [['Kills', sum(t => t.kills)], ['Sell value', sum(t => g.sellValue(t))], ['Range', d.range], ['Being built', busy || '–']]);
+      this.drawPortrait(view);
+      return;
+    }
     let html, key;
     if (sel && sel.def && sel.def.upgrades) {
       const d = sel.def, lo = d.dmgBase + d.dice, hi = d.dmgBase + d.dice * d.sides;

@@ -32,10 +32,10 @@
 //
 // LtwMatch extends MatchBase (src/match_base.js: the clock, step/run, players, leaving, phase and events); `Match` is
 // its old name and stays exported. src/modes.js's createMatch(map, opts) makes the match a game is played with.
-import { Lane, addGold, addLumber, requiresText, techUnlocks } from './lane.js?v=81e39cbc57a8';
-import { LTW_RULES, LTW_UNITS, LTW_SHOPS, LTW_CREEP_FIX, LTW_COLORS, LTW_MESSAGES, LTW_TECH, LTW_TECH_ORDER, LTW_ARCADE, LTW_CHAT } from './data/ltw.js?v=81e39cbc57a8';
-import { isMapId, layoutFor, mapPlayers, MAP_NAMES } from './maps.js?v=81e39cbc57a8';
-import { MatchBase, TPS, STEP, MAX_STEP, ticksOf as T } from './match_base.js?v=81e39cbc57a8';
+import { Lane, addGold, addLumber, requiresText, techUnlocks } from './lane.js?v=699a447cb7ee';
+import { LTW_RULES, LTW_UNITS, LTW_SHOPS, LTW_CREEP_FIX, LTW_COLORS, LTW_MESSAGES, LTW_TECH, LTW_TECH_ORDER, LTW_ARCADE, LTW_CHAT } from './data/ltw.js?v=699a447cb7ee';
+import { isMapId, layoutFor, mapPlayers, MAP_NAMES } from './maps.js?v=699a447cb7ee';
+import { MatchBase, TPS, STEP, MAX_STEP, ticksOf as T } from './match_base.js?v=699a447cb7ee';
 
 export { TPS, STEP, MAX_STEP };
 const R = LTW_RULES;

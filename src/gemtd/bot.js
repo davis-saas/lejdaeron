@@ -14,18 +14,21 @@
 //   - during the wave: Combine Special on every completed set, the special upgrades, Gem Quality research up to the
 //     difficulty's cap, (hard, insane) an Extra Chance target with the gold left over, and (insane) the Miner's Swap of
 //     a tower onto a better rock's tile.
+// Its orders go through a pair of hands (src/bot_hands.js): nextPress() names one order at a time, as fast as a person
+// of its level could give them, from each decision (cfg.think) until nothing is left to do.
 // Deterministic: its decisions follow the match clock and its own seed. Uses only match commands.
 //
 //   const b = new GemBot(match, slot, 'normal');   // after every match.step(dt): b.tick(dt)
-import { GEMTD_RULES, GEMTD_LEVELS, GEMTD_KINDS } from '../data/gemtd.js?v=81e39cbc57a8';
-import { GEMTD_TOWER_DEFS } from '../data/gemtd_defs.js?v=81e39cbc57a8';
-import { GEMTD_FIELD_RULES } from '../field_rules.js?v=81e39cbc57a8';
-import { typeFactor, armorFactor, avgDamage, TILE, isAirTarget } from '../field.js?v=81e39cbc57a8';
-import { mulberry32 } from '../rng.js?v=81e39cbc57a8';
-import { geomOf, planOf } from '../bot.js?v=81e39cbc57a8';
-import { GEMTD_ZONES } from './zones.js?v=81e39cbc57a8';
-import { levelCreep, towerDef } from './field.js?v=81e39cbc57a8';
-import { EXTRA_TARGETS, extraCost, COLLECT_RECIPE } from './specials.js?v=81e39cbc57a8';
+import { GEMTD_RULES, GEMTD_LEVELS, GEMTD_KINDS } from '../data/gemtd.js?v=699a447cb7ee';
+import { GEMTD_TOWER_DEFS } from '../data/gemtd_defs.js?v=699a447cb7ee';
+import { GEMTD_FIELD_RULES } from '../field_rules.js?v=699a447cb7ee';
+import { typeFactor, armorFactor, avgDamage, TILE, isAirTarget } from '../field.js?v=699a447cb7ee';
+import { mulberry32 } from '../rng.js?v=699a447cb7ee';
+import { BotHands } from '../bot_hands.js?v=699a447cb7ee';
+import { geomOf, planOf } from '../bot.js?v=699a447cb7ee';
+import { GEMTD_ZONES } from './zones.js?v=699a447cb7ee';
+import { levelCreep, towerDef } from './field.js?v=699a447cb7ee';
+import { EXTRA_TARGETS, extraCost, COLLECT_RECIPE } from './specials.js?v=699a447cb7ee';
 
 const R = GEMTD_RULES, FR = GEMTD_FIELD_RULES;
 const LAST = GEMTD_LEVELS.length;
@@ -251,6 +254,9 @@ export class GemBot {
       this.tiles = G ? planOf(G, 'loose').walls.flatMap(w => w.tiles) : [];
     }
     this.fly = flightPoints(this.f);
+    this.hands = new BotHands(match, this.level, (Math.imul(s, 37) + slot) >>> 0, (op) => this.cmd(op));
+    this.idle = true; this.stage = null;    // nothing left to do until the next decision; the stage it has seen
+    this.swapTo = null;                     // the rock its marked tower goes to (the Miner's Swap's second mark)
     this.made = new Set();                  // the specials it has made (a recipe pursued once)
     this.nextThink = R.start.countdown + this.cfg.think * this.rng();   // spread over the first moments of play
     this.covers = null;
@@ -259,9 +265,9 @@ export class GemBot {
   tick() {
     const m = this.m, p = m.players[this.slot];
     if (!p || p.left || p.lost || p.finished || m.phase !== 'playing') return;
-    if (m.time + 1e-9 < this.nextThink) return;
-    this.nextThink = m.time + this.cfg.think * (0.75 + 0.5 * this.rng());
-    this.think(p);
+    if (p.stage !== this.stage) { this.stage = p.stage; this.hands.notice(); }   // it has to see that a stage has begun
+    if (m.time + 1e-9 >= this.nextThink) { this.nextThink = m.time + this.cfg.think * (0.75 + 0.5 * this.rng()); this.idle = false; }
+    if (!this.idle) this.idle = !this.hands.tick(() => this.nextPress(p));
   }
   cmd(op) {
     const r = this.m.command(this.slot, op);
@@ -269,30 +275,39 @@ export class GemBot {
     if (!r.ok) { this.stats.failed++; this.stats.why[r.why] = (this.stats.why[r.why] || 0) + 1; }
     return r;
   }
-  think(p) {
+  // What the hands do next, or null: a swap's second mark, a completed set, a swap, the gold, the choice, a gem.
+  nextPress(p) {
     this.covers = new Map();   // what a spot sees of the walk and the flight line, for this decision (the walk is fixed meanwhile)
-    if (p.stage === 'wave') { this.combineAll(); if (this.cfg.swap) this.swapBest(p); }
-    this.spend(p);
-    if (p.stage === 'choose') this.choose();
+    let x = this.f.swapFirst ? this.swapSecond() : null;
+    if (!x && p.stage === 'wave') x = this.combineNext() || (this.cfg.swap ? this.swapBest(p) : null);
+    if (!x) x = this.spend(p);
+    if (!x && p.stage === 'choose') x = this.choose();
     this.covers = null;
-    if (p.stage === 'build' && p.lumber > 0) this.place();
+    if (!x && p.stage === 'build' && p.lumber > 0) x = this.place();
+    return x;
   }
   // The gold: in the order cfg.spend gives ('U' the special upgrades, cheapest first, during the wave; 'R' Gem Quality
   // research up to the cap; 'E' an Extra Chance target, during the wave), each keeping what an earlier one still waits
   // for (the cheapest upgrade it could not pay for), except Gem Quality's first two levels, which come first anyway.
+  // The next order, or null.
   spend(p) {
     let wait = 0;
     for (const ch of this.cfg.spend) {
-      if (ch === 'U' && p.stage === 'wave') wait = Math.max(wait, this.upgradeAll(p));
+      if (ch === 'U' && p.stage === 'wave') {
+        const up = this.nextUpgrade();
+        if (up && up.cost <= p.gold) return { op: { type: 'upgrade', tower: up.t.id }, key: 'upgrade', ok: () => !up.t.removed && !up.t.upgrade && up.cost <= p.gold, done: (r) => { if (r.ok) this.stats.upgrades++; } };
+        if (up) wait = Math.max(wait, up.cost);
+      }
       else if (ch === 'R' && p.quality < this.cfg.research && !p.research) {
         const cost = this.m.researchCost(this.slot);
-        if (cost !== null && (cost + (p.quality < 2 ? 0 : wait) <= p.gold) && this.cmd({ type: 'research' }).ok) this.stats.research++;
-        else if (cost !== null) wait = Math.max(wait, cost);
+        if (cost !== null && cost + (p.quality < 2 ? 0 : wait) <= p.gold) return { op: { type: 'research' }, ok: () => !p.research && cost <= p.gold, done: (r) => { if (r.ok) this.stats.research++; } };
+        if (cost !== null) wait = Math.max(wait, cost);
       } else if (ch === 'E' && p.stage === 'wave' && this.cfg.extra && p.extra && !p.ec && p.quality >= R.extraChance.requires.level) {
         const id = this.extraTarget(p);
-        if (id && extraCost(id) + wait <= p.gold && this.cmd({ type: 'extraChance', target: id }).ok) this.stats.extra++;
+        if (id && extraCost(id) + wait <= p.gold) return { op: { type: 'extraChance', target: id }, ok: () => !p.ec && p.stage === 'wave', done: (r) => { if (r.ok) this.stats.extra++; } };
       }
     }
+    return null;
   }
   // ---------- the creeps' ways ----------
   // The walk ground creeps take now (tile indices, spawn to exit).
@@ -314,7 +329,7 @@ export class GemBot {
     return n * 0.5;
   }
 
-  // groundCover or airCover, remembered for the decision under way (this.covers; none outside think()).
+  // groundCover or airCover, remembered for the decision under way (this.covers; none outside nextPress()).
   cover(walk, x, y, reach, air) {
     const m = this.covers;
     if (!m) return air ? this.airCover(x, y, reach) : this.groundCover(walk, x, y, reach);
@@ -377,9 +392,9 @@ export class GemBot {
       cand.sort((a, b) => b[0] - a[0] || a[1] - b[1]);
       for (const [, i] of cand) if (f.pathOk(i)) { best = i; break; }
     }
-    if (best < 0) return;
-    const c = best % C;
-    if (this.cmd({ type: 'place', c, r: (best - c) / C }).ok) this.stats.placed++;
+    if (best < 0) return null;
+    const c = best % C, r = (best - c) / C, p = this.m.players[this.slot];
+    return { op: { type: 'place', c, r }, key: 'place', ok: () => p.stage === 'build' && p.lumber > 0 && !f.whyNotPlace(c, r) && f.pathOk(best), done: (x) => { if (x.ok) this.stats.placed++; } };
   }
 
   // ---------- the choice ----------
@@ -450,7 +465,7 @@ export class GemBot {
   choose() {
     const f = this.f, p = this.m.players[this.slot], L = p.level, u = levelCreep(L);
     const gems = f.placedGems();
-    if (!gems.length) return;
+    if (!gems.length) return null;
     const walk = this.walkTiles(), skip = new Set(f.placed), have = this.defence(L, walk, skip);
     const opts = [];
     for (const t of gems) for (const a of f.gemActions(t)) {
@@ -465,28 +480,29 @@ export class GemBot {
     const pool = strict && opts.some(o => o.hits) ? opts.filter(o => o.hits) : opts;
     let best = null;
     for (const o of pool) if (!best || o.v > best.v) best = o;
-    const r = this.cmd({ type: 'choose', tower: best.t.id, action: best.a.id });
-    if (r.ok) {
+    return { op: { type: 'choose', tower: best.t.id, action: best.a.id }, ok: () => p.stage === 'choose', done: (r) => {
+      if (!r.ok) return;
       this.stats.chosen[best.a.id] = (this.stats.chosen[best.a.id] || 0) + 1;
       if (best.d.class === 'special') this.made.add(best.d.id);
-    }
+    } };
   }
 
   // ---------- during the wave ----------
-  // Combine Special on every completed set.
-  combineAll() {
-    const f = this.f;
-    for (const t of f.towers.slice()) {
-      if (!t.canCombine || t.removed) continue;
-      const r = this.cmd({ type: 'combineSpecial', tower: t.id });
-      if (r.ok) { this.stats.combined++; const o = f.towers.find(x => x.id === r.tower); if (o) this.made.add(o.def.id); }
-    }
+  // Combine Special on the next completed set.
+  combineNext() {
+    const f = this.f, t = f.towers.find(x => x.canCombine && !x.removed);
+    return t ? { op: { type: 'combineSpecial', tower: t.id }, key: 'combine', ok: () => t.canCombine && !t.removed, done: (r) => {
+      if (!r.ok) return;
+      this.stats.combined++;
+      const o = f.towers.find(x => x.id === r.tower);
+      if (o) this.made.add(o.def.id);
+    } } : null;
   }
   // The Miner's Swap (its whole mana, back once a level): the tower worth most more on a rock's tile trades places with
   // that rock (both block, so the walk stays as it is), when that adds at least a tenth to the tower's worth.
   swapBest(p) {
     const f = this.f;
-    if (p.mana < p.manaMax || f.swapFirst) return;
+    if (p.mana < p.manaMax || f.swapFirst) return null;
     const walk = this.walkTiles(), L = p.level, n = Math.min(this.cfg.lookahead, LAST - L + 1);
     const lv = []; for (let k = L; k < L + n; k++) { const u = levelCreep(k); lv.push({ u, sp: tilesPerSec(u), air: isAirTarget(u) }); }
     const rocks = f.towers.filter(t => t.def.rock && !t.removed && t.removeAt === undefined);
@@ -502,20 +518,25 @@ export class GemBot {
         if (g > 0.1 * here && (!best || g > best.g)) best = { t, r, g };
       }
     }
-    if (!best) return;
-    if (this.cmd({ type: 'swap', tower: best.t.id }).ok && this.cmd({ type: 'swap', tower: best.r.id }).ok) this.stats.swaps++;
+    if (!best) return null;
+    const { t, r } = best;
+    return { op: { type: 'swap', tower: t.id }, ok: () => p.mana >= p.manaMax && !f.swapFirst && !t.removed && !t.held && !r.removed && r.removeAt === undefined, done: (x) => { if (x.ok) this.swapTo = r; } };
   }
-  // Every special upgrade it can pay for, cheapest first. Returns the gold the cheapest one it could not pay for needs
-  // (0: none waiting).
-  upgradeAll(p) {
-    let pending = 0;
-    const ups = this.f.towers.filter(t => !t.removed && t.def.upgradesTo && !t.upgrade).map(t => ({ t, to: towerDef(t.def.upgradesTo) }))
-      .sort((a, b) => a.to.upgradeCost - b.to.upgradeCost || a.t.id - b.t.id);
-    for (const { t, to } of ups) {
-      if (to.upgradeCost <= p.gold) { if (this.cmd({ type: 'upgrade', tower: t.id }).ok) this.stats.upgrades++; }
-      else if (!pending) pending = to.upgradeCost;
+  // The other mark of a swap under way (the first one lapses by itself, its mana back, after R.swap.window seconds: when
+  // the rock is gone the bot lets it).
+  swapSecond() {
+    const f = this.f, r = this.swapTo, there = () => f.swapFirst && r && !r.removed && r.def.rock && r.removeAt === undefined && !f.swapFirst.removed;
+    return there() ? { op: { type: 'swap', tower: r.id }, key: 'swapTo', ok: there, done: (x) => { this.swapTo = null; if (x.ok) this.stats.swaps++; } } : null;
+  }
+  // The cheapest special upgrade not under way: { t, cost }, null if none.
+  nextUpgrade() {
+    let best = null;
+    for (const t of this.f.towers) {
+      if (t.removed || !t.def.upgradesTo || t.upgrade) continue;
+      const cost = towerDef(t.def.upgradesTo).upgradeCost;
+      if (!best || cost < best.cost || (cost === best.cost && t.id < best.t.id)) best = { t, cost };
     }
-    return pending;
+    return best;
   }
   // The Perfect gem of the kind worth most on the zone's best tiles for the coming levels (the previous target first,
   // so its bonus keeps growing).

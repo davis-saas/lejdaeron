@@ -77,7 +77,7 @@
 // A tower's attack: cooldown / (1 + mod.atkSpeed), none while that rate is 0 or less, damage + mod.dmgPct x (dmgBase + the dice average) + mod.dmg (the
 // owner decision: damage auras count ua1b plus the dice average), then the crit.
 // Researches change towers through `bonus` and weapons' enabledBy: bump `f.techVersion` when they change.
-import { TILE, isAirTarget, avgDamage } from './field.js?v=81e39cbc57a8';
+import { TILE, isAirTarget, avgDamage } from './field.js?v=699a447cb7ee';
 
 // ---------------------------------------------------------------------------------------------- weapons
 const ALL_WEAPONS = new WeakMap();

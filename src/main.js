@@ -5,30 +5,33 @@
 // Classic's camera starts on the whole map (on a touch screen: the map filling the stage, from its west end); the wheel,
 // the + and - buttons and a pinch zoom it up to about 2.5 times closer, and a right or middle drag, the arrow keys or a
 // finger pan it, anywhere on the stage (also on the bands beside a map zoomed out).
-import { Game, TOWERS, LEVELS } from './game.js?v=81e39cbc57a8';
-import { buildable } from './level.js?v=81e39cbc57a8';
-import { loadAssets } from './assets.js?v=81e39cbc57a8';
-import { Renderer, W, H, P } from './render.js?v=81e39cbc57a8';
-import { FX } from './fx.js?v=81e39cbc57a8';
-import { UI } from './ui.js?v=81e39cbc57a8';
-import { SIN, TOP } from './level.js?v=81e39cbc57a8';
-import { LtwMode } from './client/ltw.js?v=81e39cbc57a8';
-import { GemMode } from './client/gemtd.js?v=81e39cbc57a8';
-import { TtwMode, ttwSetupScreen } from './client/ttw.js?v=81e39cbc57a8';
-import { GEMTD_RULES } from './data/gemtd.js?v=81e39cbc57a8';
-import { Online } from './client/online.js?v=81e39cbc57a8';
-import { Camera } from './client/camera.js?v=81e39cbc57a8';
-import { Gestures, isTouch, lastInput, phone, touchFirst } from './client/touch.js?v=81e39cbc57a8';
-import { screen, hideScreen, screenShown, mapPicker, mapScreen, mapPicture, bindPictures, setupScreen, settingsLine, bindSettings } from './client/screens.js?v=81e39cbc57a8';
-import { MAP } from './client/maps.js?v=81e39cbc57a8';
-import { startApp } from './client/app.js?v=81e39cbc57a8';
-import { frameDue } from './device.js?v=81e39cbc57a8';
-import { art } from './assets.js?v=81e39cbc57a8';
+import { Game, TOWERS, LEVELS } from './game.js?v=699a447cb7ee';
+import { buildable } from './level.js?v=699a447cb7ee';
+import { loadAssets } from './assets.js?v=699a447cb7ee';
+import { Renderer, W, H, P, sx, sy } from './render.js?v=699a447cb7ee';
+import { FX } from './fx.js?v=699a447cb7ee';
+import { UI } from './ui.js?v=699a447cb7ee';
+import { SIN, TOP } from './level.js?v=699a447cb7ee';
+import { LtwMode, MOUSE_GROUP } from './client/ltw.js?v=699a447cb7ee';
+import { GemMode } from './client/gemtd.js?v=699a447cb7ee';
+import { TtwMode, ttwSetupScreen } from './client/ttw.js?v=699a447cb7ee';
+import { GEMTD_RULES } from './data/gemtd.js?v=699a447cb7ee';
+import { Online } from './client/online.js?v=699a447cb7ee';
+import { Camera } from './client/camera.js?v=699a447cb7ee';
+import { Gestures, isTouch, lastInput, phone, touchFirst } from './client/touch.js?v=699a447cb7ee';
+import { DRAG, BoxDrag, towersInBox, groupOf, typeOf, membersOf, withType, stepType, toggled, added, resolved, plan, partText } from './client/group.js?v=699a447cb7ee';
+import { screen, hideScreen, screenShown, mapPicker, mapScreen, mapPicture, bindPictures, setupScreen, settingsLine, bindSettings } from './client/screens.js?v=699a447cb7ee';
+import { MAP } from './client/maps.js?v=699a447cb7ee';
+import { startApp } from './client/app.js?v=699a447cb7ee';
+import { frameDue } from './device.js?v=699a447cb7ee';
+import { art } from './assets.js?v=699a447cb7ee';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('view'), stage = $('stage');
 // armed: the tile a finger picked for the tower being placed (a second tap there builds it)
-const view = { selected: null, placing: null, hover: null, hoverTower: null, shift: false, keep: false, armed: null };
+// sel: the selection as src/client/group.js has it, { o, group: [towers] } from two towers on; selected: its lead. Setting
+// selected drops a group. box: the selection box being dragged.
+const view = { sel: null, box: null, get selected() { return this.sel ? this.sel.o : null; }, set selected(o) { this.sel = o ? { slot: 0, o } : null; }, placing: null, hover: null, hoverTower: null, shift: false, keep: false, armed: null };
 let game = new Game();
 let fx = new FX();
 let renderer, ui, ltw = null, online = null;
@@ -36,7 +39,7 @@ let ltwMode = null, gemMode = null, ttwMode = null;   // ltw: the one of these t
 let mode = 'menu';   // 'menu' | 'classic' | 'ltw'
 let speed = 1, paused = false, started = false, over = false, clock = 0;
 const PAN = 1100;          // css px per second for the arrow keys
-const DRAG = 4;            // px a right or middle press moves before it counts as a drag
+const DOUBLE_TAP = 350;    // ms between two taps on a tower that select every one of its type in view
 const CLOSEST = 56;        // css px per tile Classic zooms to at least (a finger's width), however small the screen
 const ZOOM_IN = 2.5;       // and at least this many times the whole-map view
 const cam = new Camera(classicLevels);
@@ -64,6 +67,17 @@ const actions = {
     game.upgrade(t, id);
   },
   sell(t) { game.sell(t); view.selected = null; },
+  // a group: as many of these towers as the gold allows go up to id (what a tower being built can't do, it leaves out)
+  upgradePlan: (towers, id) => plan(towers, { why: (t) => (t.building > 0 ? 'Those towers are still being built.' : null), price: () => ({ gold: TOWERS[id].cost }), pool: { gold: game.gold } }),
+  upgradeMany(towers, id) {
+    const p = actions.upgradePlan(towers, id);
+    if (!p.go.length) return ui.error(p.why);
+    for (const t of p.go) game.upgrade(t, id);
+    if (view.sel && view.sel.group && !p.go.includes(view.sel.o)) view.sel = { ...view.sel, o: p.go[0] };
+    if (p.go.length < p.able) ui.message(partText('Upgraded', p.go.length, p.able, p.short), '#ffb08a');
+  },
+  sellMany(towers) { for (const t of towers) if (game.towers.includes(t)) game.sell(t); resolveGroup(); },
+  groupType(id) { setSel(withType(view.sel, id)); },
   callNext() { if (game.phase === 'countdown') game.callNext(); },
   togglePause() { if (!started || over) return; paused = !paused; $('btn-pause').textContent = paused ? 'Resume' : 'Pause'; if (paused) showMenu(); else hideOverlay(); },
   setSpeed(n) {
@@ -153,6 +167,32 @@ function classicClick(X, Y, keep) {
   ui.refresh(true);
 }
 const playing = () => mode === 'classic' && started && !over;
+// Many towers at once (src/client/group.js): the left button held and dragged is a selection box; a double click or tap,
+// or Ctrl+click, takes every tower of that type in view; Shift adds a box or a tower, or takes the tower out.
+const setSel = (sel) => { view.sel = sel; ui.confirm = null; ui.refresh(true); };
+const posOf = (t) => [sx(t.x), sy(t.y)], rectOf = (t) => [sx(t.c), sy(t.r), sx(t.c + 1), sy(t.r + 1)];
+const towersOnly = () => (view.selected && view.selected.def.upgrades ? view.sel : null);
+let lastPick = null, lastTap = null;   // the tower under the last click, the last tap { t, at }
+const boxDrag = new BoxDrag({
+  view: () => view, toWorld: worldAt,
+  done: (rect, { shift, at }) => {
+    const list = towersInBox(game.towers, rectOf, rect);
+    if (shift) { if (list.length) setSel(added(towersOnly(), 0, list, { at, posOf })); } else setSel(groupOf(0, list, { at, posOf }));
+  },
+  click: ({ shift, tower }) => { if (shift && tower) setSel(toggled(towersOnly(), 0, tower)); },
+  undo: ({ shift, was }) => { if (!shift) setSel(was); },
+});
+function pickAlike(t) {
+  const seen = towersInBox(game.towers.filter(o => typeOf(o) === typeOf(t)), rectOf, cam.rect()), [X, Y] = posOf(t);
+  setSel(groupOf(0, seen.includes(t) ? seen : [t, ...seen], { at: { X, Y }, posOf }));
+}
+const byId = new Map();
+function resolveGroup() {
+  if (!view.sel || !view.sel.group) return;
+  byId.clear();
+  for (const t of game.towers) byId.set(t.id, t);
+  view.sel = resolved(view.sel, byId);
+}
 canvas.addEventListener('mousemove', (ev) => {
   if (mode === 'ltw' || !renderer) return;
   mouse = { x: ev.clientX, y: ev.clientY };
@@ -166,22 +206,34 @@ canvas.addEventListener('mousedown', (ev) => {
     drag = { x: ev.clientX, y: ev.clientY, x0: ev.clientX, y0: ev.clientY, button: ev.button, moved: false };
     return;
   }
-  const { X, Y } = worldAt(ev.clientX, ev.clientY);
-  classicClick(X, Y, ev.shiftKey);
+  const { X, Y } = worldAt(ev.clientX, ev.clientY), before = lastPick;
+  lastPick = null;
+  if (ev.button !== 0 || view.placing) return classicClick(X, Y, ev.shiftKey);
+  const hit = renderer.pick(game, X, Y), t = hit.tower || null, was = view.sel;
+  lastPick = t;
+  if (!ev.shiftKey) { if (t && (ev.ctrlKey || ev.metaKey || (ev.detail >= 2 && before === t))) pickAlike(t); else { ui.confirm = null; classicClick(X, Y); } }
+  boxDrag.start(ev.clientX, ev.clientY, { shift: ev.shiftKey, tower: t, was, hit: !!(t || hit.creep) });
 });
 window.addEventListener('mousemove', (ev) => {
+  boxDrag.move(ev.clientX, ev.clientY, !!(ev.buttons & 1));
   const d = drag;
   if (!d) return;
   if (!d.moved && Math.hypot(ev.clientX - d.x0, ev.clientY - d.y0) > DRAG) d.moved = true;
   if (d.moved) cam.pan(d.x - ev.clientX, d.y - ev.clientY);
   d.x = ev.clientX; d.y = ev.clientY;
 });
+document.addEventListener('selectstart', (ev) => { if (boxDrag.d) ev.preventDefault(); });   // a box dragged over the console selects no text
 window.addEventListener('mouseup', (ev) => {
+  if (ev.button === 0) boxDrag.release();
   const d = drag;
   if (!d || ev.button !== d.button) return;
   drag = null;
-  if (!d.moved && d.button === 2 && playing()) { if (view.placing) actions.cancel(); else view.selected = null; }
+  if (!d.moved && d.button === 2 && playing() && !boxDrag.cancel()) back();
 });
+// right click, Escape: a question waiting for its answer, then the placing, then the selection
+function back() {
+  if (ui.confirm) { ui.confirm = null; ui.refresh(true); } else if (view.placing) actions.cancel(); else view.selected = null;
+}
 stage.addEventListener('wheel', (ev) => {
   if (mode === 'ltw') return;
   ev.preventDefault();
@@ -206,7 +258,12 @@ new Gestures(stage, {
   tap: (p) => {
     const { X, Y } = worldAt(p.x, p.y);
     mouse = null;
-    if (!view.placing) { view.hoverTower = null; return classicClick(X, Y); }
+    if (!view.placing) {
+      view.hoverTower = null; ui.confirm = null;
+      const t = renderer.pick(game, X, Y).tower || null, now = performance.now(), twice = t && lastTap && lastTap.t === t && now - lastTap.at < DOUBLE_TAP;
+      lastTap = { t, at: now };
+      return twice ? pickAlike(t) : classicClick(X, Y);
+    }
     const h = tileAt({ X, Y }), a = view.armed;
     if (a && a.c === h.c && a.r === h.r) {
       view.armed = null;
@@ -293,16 +350,19 @@ window.addEventListener('keydown', (ev) => {
   if (over) { if (enter) $('ov-btn').click(); return; }
   if (ev.key === 'F10' || (ev.key === 'Escape' && paused)) { ev.preventDefault(); return paused ? actions.togglePause() : actions.menu(); }
   if (paused) return;
-  if (ev.key === 'Escape') { if (view.placing) actions.cancel(); else view.selected = null; return; }
+  if (ev.key === 'Escape') { if (!boxDrag.cancel()) back(); return; }
+  if (ev.key === 'Tab') { const next = stepType(view.sel, ev.shiftKey ? -1 : 1); if (next) { ev.preventDefault(); setSel(next); } return; }   // a group's next type
   if (ev.key.startsWith('Arrow')) { ev.preventDefault(); keys.add(ev.key); return; }
   if (ev.key === 'p' || ev.key === 'P') return actions.togglePause();
   if (ev.key === '1' || ev.key === '2' || ev.key === '3') return actions.setSpeed(+ev.key);
   if (ev.key === ' ' || ((ev.key === 'n' || ev.key === 'N') && !view.placing)) { ev.preventDefault(); return actions.callNext(); }
+  if (ev.repeat && ui.confirm) return;   // a held key never answers its own question
+  if (ev.key === 'Delete' && view.sel && view.sel.group) return ui.pressAsk('sell');
   if (ev.key === 'Delete' && view.selected && view.selected.upgrades === undefined && view.selected.def.upgrades) return actions.sell(view.selected);
   if (ev.key.length === 1 && ui.hotkey(ev.key, view)) ev.preventDefault();
 });
 window.addEventListener('keyup', (ev) => { keys.delete(ev.key); if (ev.key === 'Shift') view.shift = false; });
-window.addEventListener('blur', () => { keys.clear(); view.shift = false; });
+window.addEventListener('blur', () => { keys.clear(); view.shift = false; boxDrag.cancel(); });
 new ResizeObserver(() => { if (renderer) fit(); }).observe(stage);
 
 // ---------------------------------------------------------------- overlay screens
@@ -311,9 +371,11 @@ function showMenu() {
   screen({
     title: 'Paused', sub: `Level ${game.level} of ${LEVELS}`,
     body: `${settingsLine()}<ul class="ov-keys">
-    <li class="touch-keys">On a touch screen, tap a tower button, then tap a spot twice to build there. Tap a tower for its upgrades, and the level timer to call the next level. Drag to move the map, pinch to zoom, hold a button or a unit for its details.</li>
+    <li class="touch-keys">On a touch screen, tap a tower button, then tap a spot twice to build there. Tap a tower for its upgrades (twice for all of its type in view), and the level timer to call the next level. Drag to move the map, pinch to zoom, hold a button or a unit for its details.</li>
     <li class="mouse-keys"><b>A</b> / <b>S</b> / <b>E</b> build towers. <b>Shift</b>-click keeps building.</li>
-    <li class="mouse-keys">Select a tower for its upgrades (<b>Q W E R T</b>). <b>X</b> sells it.</li><li class="mouse-keys"><b>N</b> or <b>Space</b> calls the next level. <b>1 2 3</b> set the speed.</li>
+    <li class="mouse-keys">Select a tower for its upgrades (<b>Q W E R T</b>). <b>X</b> sells it.</li>
+    ${MOUSE_GROUP}
+    <li class="mouse-keys"><b>N</b> or <b>Space</b> calls the next level. <b>1 2 3</b> set the speed.</li>
     <li class="mouse-keys">The wheel or <b>+</b> <b>−</b> zoom, the arrow keys or a right drag move the map.</li></ul>
     <div class="ov-actions"><button class="wc-btn small" id="ov-restart">Restart</button><button class="wc-btn small" id="ov-quit">Main menu</button></div>`,
     primary: { label: 'Resume', run: () => actions.togglePause() },
@@ -455,6 +517,7 @@ function drawFrame(now) {
   if ((dx || dy) && playing() && !screenShown()) cam.pan(dx * PAN * dt, dy * PAN * dt);
   if (cam.zooming) { cam.update(dt); zoomButtons(); }
   if (mouse) hoverMouse();
+  if (paused || !playing() || screenShown() || view.placing) boxDrag.cancel(!over && !view.placing); else boxDrag.follow();
   for (const e of game.events) {
     fx.handle(e, renderer, game);
     ui.handle(e);
@@ -462,6 +525,7 @@ function drawFrame(now) {
     if (e.type === 'lost') showEnd(false);
   }
   game.events.length = 0;
+  resolveGroup();
   if (view.selected && view.selected.hp !== undefined && !game.creeps.includes(view.selected)) view.selected = null;
   if (view.selected && view.selected.def && view.selected.def.upgrades && !game.towers.includes(view.selected)) view.selected = null;
   fx.update(sdt, game, renderer);

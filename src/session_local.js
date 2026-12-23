@@ -9,8 +9,8 @@
 //   s.speed = 2; s.paused = true;
 //   createLocalSession({ map: 'gemtd', slots, seed })   // a map layout: Gem TD or Tropical Tower Wars
 //   createLocalSession({ map: 'gemtd', slots, seed, options: { rules: 'gemtd' } })   // Gem TD's own rules (GemMatch)
-import { STEP } from './match.js?v=81e39cbc57a8';
-import { createMatch, createBot } from './modes.js?v=81e39cbc57a8';
+import { STEP } from './match.js?v=699a447cb7ee';
+import { createMatch, createBot } from './modes.js?v=699a447cb7ee';
 
 const MAX_CATCHUP = 1.0;     // seconds of real time one timer call may make up (background tabs fire about once a second)
 const BUDGET = 40;           // ms of simulation per call; beyond it the match runs slower instead of freezing the page

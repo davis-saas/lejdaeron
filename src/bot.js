@@ -30,15 +30,20 @@
 // - The build phase (docs/SPEC-ltw.md). The bot thinks as usual (its decisions follow match.time), puts all its gold
 //   into the maze and raises its tech, and sends nothing until the shrines open. Shop unlocks, Creep Fix and the late
 //   game are read on the map's clock (match.playTime).
+// - Hands (src/bot_hands.js). A decision only makes plans: the tech it wants, the ranked list of defence purchases, the
+//   send under way (a burst it has committed to, payback sends, a push). act() then gives the orders one at a time, as
+//   fast as a person of its level could, checking each again at the press. When gold comes in faster than hands can
+//   spend it, small purchases count for less (pressWorth), so it moves on to dearer creeps and upgrades.
 // - Difficulty sets the reaction delay, how often it thinks, how noisy and short-sighted its choices are, the maze it
 //   aims for, how much it saves and how aggressive it is. Decisions run a few times per second on cached evaluations
 //   (flow probes and coverage are recomputed only when towers change), so ten bots fit in a browser frame budget.
-import { TOWERS, BUILD_ROOTS } from './data/towers.js?v=81e39cbc57a8';
-import { LTW_UNITS, LTW_SHOPS, LTW_RULES, LTW_CREEP_FIX, LTW_TECH, LTW_TECH_ORDER, LTW_TOWER_STATS, LTW_ARCADE } from './data/ltw.js?v=81e39cbc57a8';
-import { typeFactor, armorFactor, avgDamage, TILE } from './field.js?v=81e39cbc57a8';
-import { flowField, INF, LANE_COLS, LANE_ROWS, SPAWN_U, EXIT_U, tileOf, unitSpeed, RESOURCE_MAX } from './lane.js?v=81e39cbc57a8';
-import { mulberry32 } from './rng.js?v=81e39cbc57a8';
-import { BOT_PLANS } from './bot_plans.js?v=81e39cbc57a8';
+import { TOWERS, BUILD_ROOTS } from './data/towers.js?v=699a447cb7ee';
+import { LTW_UNITS, LTW_SHOPS, LTW_RULES, LTW_CREEP_FIX, LTW_TECH, LTW_TECH_ORDER, LTW_TOWER_STATS, LTW_ARCADE } from './data/ltw.js?v=699a447cb7ee';
+import { typeFactor, armorFactor, avgDamage, TILE } from './field.js?v=699a447cb7ee';
+import { flowField, INF, LANE_COLS, LANE_ROWS, SPAWN_U, EXIT_U, tileOf, unitSpeed, RESOURCE_MAX } from './lane.js?v=699a447cb7ee';
+import { mulberry32 } from './rng.js?v=699a447cb7ee';
+import { BOT_PLANS } from './bot_plans.js?v=699a447cb7ee';
+import { BotHands, pressWorth } from './bot_hands.js?v=699a447cb7ee';
 
 const COLS = LANE_COLS, ROWS = LANE_ROWS, N = COLS * ROWS;
 const SOLD = LTW_SHOPS.flatMap(s => s.units);
@@ -69,7 +74,8 @@ const FIX = LTW_CREEP_FIX.periods;
 // foresight   seconds ahead it expects new shop units               afford     ticks of feeder income a send may cost
 // farAhead    income ratio over every opponent that allows income-losing sends
 // replace     late swaps of cheap maze towers into the Elemental lines   fixAware  avoids sends the Creep Fix eats
-// maxActions/maxSends      commands per decision                  alpha      share of the kill estimate it trusts
+// alpha       share of the kill estimate it trusts                thrift     how well it sees which orders are worth a
+//             press when gold comes in faster than its hands can spend it (0: not at all)   (its speed: src/bot_hands.js)
 // tech        how wisps are spent: 'random', 'greedy' (best building now) or 'plan' (the best set of buildings)
 // lumber      buys Arcade lumber for a lumber send when far ahead     arcadeWisp trains Arcade wisps when rich
 export const DIFFICULTY = {
@@ -77,28 +83,28 @@ export const DIFFICULTY = {
     think: 2.0, lag: 7, noise: 0.45, pick: 3, depth: 1, maze: 'loose', eslots: false, mazeShare: 0.75,
     defBase: 0.5, defGain: 0.25, defMin: 0.35, forecast: 0, panic: 0.4, leakShare: 0.75, leakMemory: 20,
     horizon: 15, roiMin: 0.15, burst: false, leakGoal: 0, saveTicks: 0, weak: false, prior: 0.1, foresight: 0,
-    afford: 2, farAhead: Infinity, replace: false, fixAware: false, maxActions: 4, maxSends: 6, alpha: 0.6,
+    afford: 2, farAhead: Infinity, replace: false, fixAware: false, alpha: 0.6, thrift: 0.15,
     tech: 'random', lumber: false, arcadeWisp: false,
   },
   normal: {
-    think: 1.0, lag: 2.5, noise: 0.18, pick: 2, depth: 3, maze: 'serpentine', eslots: false, mazeShare: 0.85,
-    defBase: 0.35, defGain: 0.35, defMin: 0.22, forecast: 1, panic: 0.7, leakShare: 0.85, leakMemory: 15,
-    horizon: 16, roiMin: 0.25, burst: true, leakGoal: 3, saveTicks: 2, weak: true, prior: 0.3, foresight: 30,
-    afford: 3, farAhead: 4, replace: false, fixAware: false, maxActions: 8, maxSends: 16, alpha: 0.6,
+    think: 1.0, lag: 2.5, noise: 0.18, pick: 2, depth: 5, maze: 'serpentine', eslots: true, mazeShare: 0.85,
+    defBase: 0.35, defGain: 0.35, defMin: 0.22, forecast: 0.6, panic: 0.7, leakShare: 0.85, leakMemory: 15,
+    horizon: 16, roiMin: 0.25, burst: true, leakGoal: 3, saveTicks: 0.3, weak: true, prior: 0.3, foresight: 30,
+    afford: 3, farAhead: 4, replace: false, fixAware: false, alpha: 0.6, thrift: 1,
     tech: 'greedy', lumber: false, arcadeWisp: false,
   },
   hard: {
     think: 0.5, lag: 0.8, noise: 0.04, pick: 1, depth: 8, maze: 'serpentine', eslots: true, mazeShare: 0.95,
     defBase: 0.25, defGain: 0.4, defMin: 0.12, forecast: 0.6, panic: 1, leakShare: 0.9, leakMemory: 12,
-    horizon: 20, roiMin: 0.2, burst: true, leakGoal: 4, saveTicks: 3, weak: true, prior: 0.45, foresight: 90,
-    afford: 4, farAhead: 2.5, replace: true, fixAware: true, maxActions: 14, maxSends: 40, alpha: 0.6,
+    horizon: 20, roiMin: 0.2, burst: true, leakGoal: 4, saveTicks: 0.3, weak: true, prior: 0.45, foresight: 90,
+    afford: 4, farAhead: 2.5, replace: true, fixAware: true, alpha: 0.6, thrift: 1,
     tech: 'plan', lumber: true, arcadeWisp: true,
   },
   insane: {
     think: 0.25, lag: 0, noise: 0, pick: 1, depth: 8, maze: 'serpentine', eslots: true, mazeShare: 1,
     defBase: 0.22, defGain: 0.45, defMin: 0.1, forecast: 0.6, panic: 1, leakShare: 0.9, leakMemory: 12,
-    horizon: 22, roiMin: 0.2, burst: true, leakGoal: 5, saveTicks: 3.5, weak: true, prior: 0.5, foresight: 120,
-    afford: 4, farAhead: 2.2, replace: true, fixAware: true, maxActions: 20, maxSends: 64, alpha: 0.6,
+    horizon: 22, roiMin: 0.2, burst: true, leakGoal: 5, saveTicks: 0.3, weak: true, prior: 0.5, foresight: 120,
+    afford: 4, farAhead: 2.2, replace: true, fixAware: true, alpha: 0.6, thrift: 1,
     tech: 'plan', lumber: true, arcadeWisp: true,
   },
 };
@@ -375,7 +381,6 @@ function geomKey(g) {
 // when the creeps can already pass round one of its ends. Each round takes the wall that lengthens the whole route
 // (spawn, every checkpoint in order, exit) most per tower, never one that cuts it, until no wall adds enough. Only
 // walls across the current route can lengthen it, so only those are measured, and only on the segments they cross.
-const LAYOUT_BUILDS = 2;           // towers built per decision on a map layout (each build rebuilds every leg's field)
 const LAYOUT_OPEN = 2;            // walls a bot builds at once on a map layout
 const PLAN_KINDS = { serpentine: { gap: 1, minGain: 0.2 }, loose: { gap: 3, minGain: 0.55 } };
 export const PLAN_KIND_IDS = Object.keys(PLAN_KINDS);
@@ -683,6 +688,9 @@ export class LaneView {
 }
 
 // ---------------------------------------------------------------------------------------------------- the bot
+const TICK = LTW_RULES.incomeInterval;   // seconds an income tick covers
+const STREAM = 0.3;                      // the part of a creep's walk that lies in one tower's reach, for a send spread over seconds
+const UNDER_FIRE = 5;                    // s: a tower shot down this soon after it was built is not rebuilt at once, but this much later
 const clock = typeof performance !== 'undefined' ? () => performance.now() : () => Date.now();   // timing stats only
 export class Bot {
   constructor(match, slot, difficulty = 'normal', { seed } = {}) {
@@ -704,11 +712,19 @@ export class Bot {
     // there), so the maze needs no sells to get them; until then the gap is just one tile wider
     this.eslots = new Set(this.cfg.eslots ? this.walls.map(w => w.gapTile) : []);
     this.views = new Map();
+    this.hands = new BotHands(match, this.level, Math.imul(s, 31) + slot, (op) => this.cmd(op));
     this.nextThink = this.cfg.think * this.rng();
+    this.phase = match.phase; this.idle = true;
+    this.todo = null;            // the last decision's defence purchases, best first: { list, top }
+    this.burst = null;           // the big send under way: { id, u, left, to }
+    this.sends = null;           // the payback sends (and the push) of the last decision: { opts, full, best, bank }
+    this.pushing = false; this.techWait = 0; this.wispDue = false; this.lastSend = null;
     this.defAcc = 0; this.sendAcc = 0; this.lastGold = null;
     this.seen = new Map(); this.obs = new Float64Array(NU); this.obsT = 0;
     this.lastLives = null; this.leakT = -1e9; this.share = 0.8;
     this.retry = new Map();      // tile -> time before which a refused build is not retried
+    this.builtAt = new Map();    // maze tile -> when it was last built on (see UNDER_FIRE)
+    this.usable = Infinity;      // the most gold the hands can put into the defence for now (defend())
     this.prefer = new Map();     // tile -> root to build there (after a swap sale)
     this.wallCache = { fv: -1, gains: null };
     this.lastSwap = -1e9; this.lastSwapLook = -1e9; this.saving = null; this.saveBlock = 0; this.refund = 0; this.sightMemo = new Map();
@@ -725,12 +741,17 @@ export class Bot {
   tick(dt = 0) {
     const m = this.m, p = m.players[this.slot];
     if (!p || !p.alive || p.left || (m.phase !== 'playing' && m.phase !== 'prep')) return;   // a kicked bot gives no more orders
-    if (m.time + 1e-9 < this.nextThink) return;
-    this.nextThink = m.time + this.cfg.think * (0.75 + 0.5 * this.rng());
-    this.think();
+    if (m.phase !== this.phase) { this.phase = m.phase; this.hands.notice(); }   // the shrines have opened
+    if (m.time + 1e-9 >= this.nextThink) {
+      this.nextThink = m.time + this.cfg.think * (0.75 + 0.5 * this.rng());
+      this.think();
+      this.idle = false;
+    }
+    if (!this.idle) this.idle = !this.hands.tick(() => this.nextPress(p));
   }
   cmd(op) {
-    const r = this.m.command(this.slot, op);
+    const p = this.m.players[this.slot], gold = p.gold, r = this.m.command(this.slot, op);
+    if (this.lastGold !== null) this.lastGold -= gold - p.gold;   // what it spends is not income (accounts())
     this.stats.commands++;
     if (r.ok) this.stats.lastOk = this.m.time;
     else { this.stats.failed++; this.stats.why[r.why] = (this.stats.why[r.why] || 0) + 1; }
@@ -760,53 +781,74 @@ export class Bot {
     const m = this.m, p = m.players[this.slot];
     this.me = this.view(this.slot);
     this.techMask = techMaskOf(p.tech);
-    this.technology(p);
     this.observe(p);
     this.accounts(p);
     this.defend(p);
     this.attack(p);
-    this.arcadeWisp(p);
+    this.wispDue = this.wantsWisp(p);
     this.lastGold = p.gold;
     const dt = clock() - t0;
     this.stats.ms += dt; if (dt > this.stats.maxMs) this.stats.maxMs = dt;
   }
 
+  // ---------- the next order ----------
+  // What the hands do next (src/bot_hands.js), or null: wisps first, then the defence or the sends, whichever has the
+  // more gold waiting for the income it gets; the defence before that when creeps are getting through or a sold tower
+  // left a hole in the maze. A burst it has begun goes out whole unless its own lane is falling.
+  nextPress(p) {
+    const tech = this.nextTech(p);
+    if (tech) return tech;
+    const def = this.nextDefence(p);
+    let send = this.nextSend(p);
+    if (def && send) {
+      const flow = Math.max(25, p.income) / TICK, urgent = this.danger > 1.2 || (def.c.kind === 'build' && this.prefer.has(def.c.i));
+      const wait = this.defAcc / (flow * this.share) * (urgent ? 4 : 1), hold = this.sendAcc / (flow * Math.max(0.03, 1 - this.share));
+      if (this.burst ? this.danger < 1.4 : hold > wait) return send;
+      return def;
+    }
+    if (def || send) return def || send;
+    return this.wispDue ? this.trainWisp(p) : null;
+  }
+  // The gold every order has to carry for an account to keep up: what is waiting or what an income tick brings, over the
+  // presses that account gets until the next tick (half of them, most of them repeats).
+  perPress(acc, income) { return Math.max(acc, income) / TICK * this.hands.cfg.same * 2.4 * this.cfg.thrift; }
+
   // ---------- technology ----------
   // Spends every wisp on a tech building: hard and insane follow a plan, normal takes the best one now, easy any.
-  technology(p) {
-    if (!(p.wisps > 0) || !Array.isArray(p.tech)) return;
-    const cfg = this.cfg;
-    let n = 0;
-    while (p.wisps > 0 && n < 8) {
-      n++;
-      const open = techOpen(this.techMask);
-      if (!open.length) return;
-      let id;
-      if (cfg.tech === 'random') id = open[Math.floor(this.rng() * open.length)];
-      else if (cfg.tech === 'greedy') {
-        const v0 = techValue(this.techMask);
-        let best = -Infinity;
-        for (const o of open) { const g = (techValue(this.techMask | TECH_BIT[o]) - v0) * this.noise(); if (g > best) { best = g; id = o; } }
-      } else {
-        const plan = planTech(this.techMask, Math.min(4, p.wisps));
-        id = plan.length ? plan[0] : open.slice().sort((a, b) => techValue(this.techMask | TECH_BIT[b]) - techValue(this.techMask | TECH_BIT[a]))[0];
-      }
-      const r = this.cmd({ type: 'tech', id });
-      if (!r.ok) return;
+  nextTech(p) {
+    if (!(p.wisps > 0) || !Array.isArray(p.tech) || this.m.time < this.techWait) return null;
+    const cfg = this.cfg, open = techOpen(this.techMask);
+    if (!open.length) return null;
+    let id;
+    if (cfg.tech === 'random') id = open[Math.floor(this.rng() * open.length)];
+    else if (cfg.tech === 'greedy') {
+      const v0 = techValue(this.techMask);
+      let best = -Infinity;
+      for (const o of open) { const g = (techValue(this.techMask | TECH_BIT[o]) - v0) * this.noise(); if (g > best) { best = g; id = o; } }
+    } else {
+      const plan = planTech(this.techMask, Math.min(4, p.wisps));
+      id = plan.length ? plan[0] : open.slice().sort((a, b) => techValue(this.techMask | TECH_BIT[b]) - techValue(this.techMask | TECH_BIT[a]))[0];
+    }
+    return { op: { type: 'tech', id }, done: (r) => {
+      if (!r.ok) { this.techWait = this.m.time + 5; return; }
       this.stats.tech++;
       this.techMask = techMaskOf(p.tech);
-    }
+    } };
   }
   // Rich hard and insane bots train an Arcade wisp (100000 gold, -50000 income) when another building still adds value
   // and their gold sits near the 1,000,000 cap.
-  arcadeWisp(p) {
+  wantsWisp(p) {
     const cfg = this.cfg;
-    if (!cfg.arcadeWisp || !Array.isArray(p.training) || p.training.length || p.wisps > 0) return;
-    if (p.gold < 0.9 * RESOURCE_MAX || p.income < 150000 || p.gold < LTW_ARCADE.wisp.cost) return;
+    if (!cfg.arcadeWisp || this.m.phase === 'prep' || !Array.isArray(p.training) || p.training.length || p.wisps > 0) return false;
+    if (p.gold < 0.9 * RESOURCE_MAX || p.income < 150000 || p.gold < LTW_ARCADE.wisp.cost) return false;
     const v0 = techValue(this.techMask);
-    if (!techOpen(this.techMask).some(o => techValue(this.techMask | TECH_BIT[o]) > v0 + 1e-12)) return;
-    const r = this.cmd({ type: 'arcade', item: 'wisp' });
-    if (r.ok) { this.stats.wisps++; this.sendAcc = Math.max(0, this.sendAcc - LTW_ARCADE.wisp.cost); }
+    return techOpen(this.techMask).some(o => techValue(this.techMask | TECH_BIT[o]) > v0 + 1e-12);
+  }
+  trainWisp(p) {
+    return { op: { type: 'arcade', item: 'wisp' }, ok: () => this.wantsWisp(p), done: (r) => {
+      this.wispDue = false;
+      if (r.ok) { this.stats.wisps++; this.sendAcc = Math.max(0, this.sendAcc - LTW_ARCADE.wisp.cost); }
+    } };
   }
   // Far ahead, hard and insane bots save lumber for the lumber send the next opponent is least able to kill.
   lumberPlan(p, tv, myInc, farAhead) {
@@ -829,20 +871,22 @@ export class Bot {
       }
       this.lumberGoal = best;
     }
-    const g = this.lumberGoal;
-    if (!g) return;
-    let n = 0;
-    while (p.lumber < g.need && this.sendAcc >= LC && p.gold >= LC && n < 30) {
-      const r = this.cmd({ type: 'arcade', item: 'lumber' });
-      if (!r.ok) break;
-      n++; this.sendAcc -= LC; this.stats.lumber++;
+  }
+  // The lumber send's next order: lumber until there is enough, then the send itself.
+  nextLumber(p) {
+    const g = this.lumberGoal, LC = LTW_ARCADE.lumber.cost;
+    if (!g) return null;
+    if (p.lumber < g.need) {
+      if (this.sendAcc < LC || p.gold < LC) return null;
+      return { op: { type: 'arcade', item: 'lumber' }, ok: () => p.gold >= LC && this.lumberGoal === g,
+        done: (r) => { if (r.ok) { this.sendAcc -= LC; this.stats.lumber++; } else this.lumberGoal = null; } };
     }
     const u = LTW_UNITS[g.id];
-    if (p.lumber >= g.need && p.gold >= u.cost && this.sendAcc >= u.cost * 0.5) {
-      const r = this.cmd({ type: 'send', unit: g.id });
+    if (p.gold < u.cost || this.sendAcc < u.cost * 0.5) return null;
+    return { op: { type: 'send', unit: g.id }, ok: () => p.gold >= u.cost && this.lumberGoal === g, done: (r) => {
       if (r.ok) { this.sendAcc = Math.max(0, this.sendAcc - u.cost); this.stats.sends++; this.stats.sendGold += u.cost; this.stats.lumberSends++; }
       this.lumberGoal = null;
-    }
+    } };
   }
 
   // ---------- perception ----------
@@ -939,7 +983,8 @@ export class Bot {
     }
     // emergency: move sending money to defence
     if (this.danger > 1.2 || now - this.leakT < cfg.leakMemory * 0.5) {
-      const moved = this.sendAcc * cfg.panic * (this.saving && this.need < 2 ? 0.5 : 1);
+      const kept = this.burst && this.need < 2 ? Math.min(this.sendAcc, this.burst.left * this.burst.u.cost) : 0;   // the burst under way
+      const moved = Math.min((this.sendAcc - kept) * cfg.panic * (this.saving && this.need < 2 ? 0.5 : 1), Math.max(0, this.usable - this.defAcc));
       this.sendAcc -= moved; this.defAcc += moved;
     }
   }
@@ -1062,6 +1107,8 @@ export class Bot {
       const pathValue = kpGround * g.gain / Math.max(1, v.path) / g.left.length;
       for (const i of g.left) {
         if (busy.has(i) || (this.retry.get(i) || 0) > now) continue;
+        const at = this.builtAt.get(i);   // built and shot down again within moments: not under this fire
+        if (at !== undefined) { this.builtAt.delete(i); if (now - at < UNDER_FIRE && !this.prefer.has(i)) { this.retry.set(i, now + UNDER_FIRE); continue; } }
         const root = this.prefer.get(i) || (this.eslots.has(i) ? ELEMENTAL : ARCHER), d = DIDX[root];
         const cost = TOWERS[root].cost;
         const score = (pathValue + this.value(d, i)) / cost * (1 + cfg.mazeShare * 2) * (i === w.gapTile ? 0.97 : 1) * (1 - wi * 1e-4);
@@ -1096,7 +1143,8 @@ export class Bot {
       }
       if (best && best.score > bestUp * 1.25) out.push({ kind: 'swap', ...best, cost: TOWERS[best.root].cost });
     }
-    for (const c of out) c.score *= this.noise();
+    const flow = this.perPress(this.defAcc, p.income * this.share);
+    for (const c of out) c.score *= this.noise() * (c.kind === 'swap' ? 1 : pressWorth(c.cost, flow));   // (a swap opens a line of dear upgrades)
     out.sort((a, b) => b.score - a.score);
     if (cfg.pick > 1 && out.length > 1) {   // weaker bots grab one of the top few
       const k = Math.min(cfg.pick, out.length), j = Math.floor(this.rng() * k);
@@ -1118,65 +1166,96 @@ export class Bot {
     }
     const reserve = [...this.prefer.values()].reduce((s, r) => s + TOWERS[r].cost, 0);
     const list = this.defenseCandidates(p);
+    this.todo = { list, top: list.length ? list[0].score : 0, reserve, saving: false };
     if (!list.length) {
       // nothing worth buying: release most of the defence account to sending
       if (this.defAcc > 50) { const x = this.defAcc * 0.5; this.defAcc -= x; this.sendAcc += x; }
       return;
     }
-    const top = list[0].score, defIncome = Math.max(25, p.income) * this.share;
-    const maxBuilds = this.geo ? LAYOUT_BUILDS : Infinity;
-    let acts = 0, builds = 0, saving = false;
-    const usedTowers = new Set();
-    for (const c of list) {
-      if (acts >= cfg.maxActions) break;
-      if (c.kind === 'build' && builds >= maxBuilds) continue;
-      if (c.t && usedTowers.has(c.t)) continue;
-      if (saving && c.score < top * 0.6) break;
-      const avail = this.defAcc - (c.kind === 'build' && this.prefer.has(c.i) ? 0 : reserve);
-      if (c.cost > avail || c.cost > p.gold) {
-        // worth saving for the best one if it is within reach of a few ticks of defence income
-        if (c === list[0] && c.cost <= avail + defIncome * (2 + cfg.saveTicks)) saving = true;
-        continue;
-      }
-      let r;
-      if (c.kind === 'build') {
-        r = this.cmd({ type: 'build', id: c.id, c: c.i % this.cols, r: Math.floor(c.i / this.cols) });
-        if (!r.ok) { this.retry.set(c.i, m.time + (r.why && r.why.includes('creep') ? 1.5 : 10)); continue; }
-        this.stats.builds++; this.prefer.delete(c.i); builds++;
-      } else if (c.kind === 'upgrade') {
-        r = this.cmd({ type: 'upgrade', tower: c.t.id, id: c.id });
-        if (!r.ok) continue;
-        this.stats.upgrades++; usedTowers.add(c.t);
-      } else {
-        r = this.cmd({ type: 'sell', tower: c.t.id });
-        if (!r.ok) continue;
-        this.stats.sells++; this.lastSwap = m.time; this.prefer.set(c.i, c.root); usedTowers.add(c.t);
-        this.refund += r.gold; this.sale = { t: c.t, gold: r.gold };   // arrives in 1 s and goes to the rebuild
-        acts++;
-        continue;
-      }
-      this.defAcc -= c.cost; this.stats.defGold += c.cost; acts++;
-    }
+    // no more in the defence account than the hands can put into this list until the next income tick or two: the rest
+    // goes to the sends. (A lane under fire would keep it all, refilling 10-gold walls with a million gold in the purse.)
+    let n = Math.ceil(TICK / this.hands.cfg.same), use = 0;
+    for (const c of list) { if (n-- <= 0) break; use += c.cost; }
+    const full = this.flush(p);
+    this.usable = Math.min(Math.max(200, reserve + use, p.income * 3), (full ? 0.3 : 0.6) * RESOURCE_MAX);
+    // In the build phase nothing can be sent, so nothing moves; a full purse earns no share any more, so it is split anew,
+    // most of it for the attack: two maxed defences would otherwise stand for an hour.
+    if (m.phase !== 'prep' && (this.defAcc > this.usable || full)) { this.defAcc = Math.min(this.usable, p.gold); this.sendAcc = p.gold - this.defAcc; }
     // a defence account that keeps growing with nothing to buy feeds the sends
-    if (!saving && acts === 0 && this.defAcc > Math.max(200, p.income * 6) && this.need < 0.8) {
+    if (this.defAcc > Math.max(200, p.income * 6) && this.need < 0.8 && !this.nextDefence(p) && !this.todo.saving) {
       const x = (this.defAcc - p.income * 3) * 0.5; if (x > 0) { this.defAcc -= x; this.sendAcc += x; }
     }
   }
+  // Gold is no object any more: the purse is full (more income would be lost).
+  flush(p) { return p.gold > 0.95 * RESOURCE_MAX; }
+  // Whether candidate c of the last decision can still be bought: its tile free of towers and creeps, its tower as it was.
+  still(c) {
+    const lane = this.m.lanes[this.slot];
+    if (c.kind !== 'build') {
+      const t = c.t;
+      if (t.sold || t.destroyed || t.building || t.sellAt !== undefined || lane.occupied.get(t.r * this.cols + t.c) !== t) return false;
+      return c.kind === 'upgrade' ? t.def.upgrades.includes(c.id) : !lane.creeps.some(k => !k.def.flying && Math.abs(k.x - t.x) < 3 && Math.abs(k.y - t.y) < 3);
+    }
+    if (lane.blocked[c.i] || (this.retry.get(c.i) || 0) > this.m.time) return false;
+    return !lane.creeps.some(k => !k.dead && !k.def.flying && this.tileOfCreep(k) === c.i);
+  }
+  // The next purchase of the last decision's list, as a press; null when nothing on it can be paid for (it may be saving).
+  nextDefence(p) {
+    const T = this.todo;
+    if (!T) return null;
+    T.saving = false;
+    for (const c of T.list) {
+      if (c.gone) continue;
+      if (T.saving && c.score < T.top * 0.6) break;
+      const avail = this.defAcc - (c.kind === 'build' && this.prefer.has(c.i) ? 0 : T.reserve);
+      if (c.cost > avail || c.cost > p.gold) {
+        // worth saving for the best one if it is within reach of a few ticks of defence income
+        if (c === T.list[0] && c.cost <= avail + Math.max(25, p.income) * this.share * (2 + this.cfg.saveTicks)) T.saving = true;
+        continue;
+      }
+      if (!this.still(c)) { if (c.kind !== 'build') c.gone = true; continue; }
+      return this.buy(p, c);
+    }
+    return null;
+  }
+  buy(p, c) {
+    const m = this.m, ok = () => c.cost <= p.gold && this.still(c);
+    if (c.kind === 'build') return { c, ok, op: { type: 'build', id: c.id, c: c.i % this.cols, r: Math.floor(c.i / this.cols) }, done: (r) => {
+      if (!r.ok) { this.retry.set(c.i, m.time + (r.why && r.why.includes('creep') ? 1.5 : 10)); return; }
+      this.stats.builds++; this.prefer.delete(c.i); this.paid(c); this.builtAt.set(c.i, m.time);
+    } };
+    if (c.kind === 'upgrade') return { c, ok, op: { type: 'upgrade', tower: c.t.id, id: c.id }, done: (r) => { c.gone = true; if (r.ok) { this.stats.upgrades++; this.paid(c); } } };
+    return { c, ok, op: { type: 'sell', tower: c.t.id }, done: (r) => {
+      c.gone = true;
+      if (!r.ok) return;
+      this.stats.sells++; this.lastSwap = m.time; this.prefer.set(c.i, c.root);
+      this.refund += r.gold; this.sale = { t: c.t, gold: r.gold };   // arrives in 1 s and goes to the rebuild
+    } };
+  }
+  paid(c) { c.gone = true; this.defAcc -= c.cost; this.stats.defGold += c.cost; }
 
   // ---------- sending ----------
   attack(p) {
     const m = this.m, cfg = this.cfg, now = m.time, slot = this.slot, mapT = m.playTime;
+    this.sends = null;
     if (m.phase === 'prep') return;   // the shrines and the Arcade are shut
     const T = m.next(slot);
-    if (T === null || T === slot) return;
+    if (T === null || T === slot) { this.burst = null; return; }
     const tv = this.view(T), tp = m.players[T];
     const myInc = p.income, H = cfg.horizon;
     let maxOther = 0; for (const s of m.ring) if (s !== slot && m.players[s].alive) maxOther = Math.max(maxOther, m.players[s].income);
     const farAhead = myInc >= cfg.farAhead * Math.max(1, maxOther);
+    // a full purse: more income is worth nothing now, only what the next opponent finds hardest to stop
+    const full = this.flush(p);
     if (cfg.lumber) this.lumberPlan(p, tv, myInc, farAhead);
+    if (this.burst) return;   // it goes on with the big send it has begun
+
     const tBusy = cfg.weak ? tv.busy(cfg.alpha) : { ground: 0, air: 0 };
     const lifeVal = 20 * Math.max(50, myInc) / Math.max(1, tp.lives);
-    const fixIn = (() => { const per = FIX[String(T)]; return per ? per - (mapT % per) : Infinity; })();
+    const fixIn = this.fixIn(T), h = this.hands.cfg;
+    // the gold a send has to carry (perPress); sending the last creep again is quicker, so another one has to be worth more
+    const flow = this.perPress(this.sendAcc, Math.max(0, myInc) * (1 - this.share));
+    const worth = (o) => pressWorth(o.u.cost, flow * (o.id === this.lastSend ? h.same / h.other : 1));
     const opts = [];
     for (const id of SOLD) {
       const u = LTW_UNITS[id], ui = UIDX[id];
@@ -1184,7 +1263,7 @@ export class Bot {
       const st = m.stockOf(slot, id);
       if (st.count < 1) continue;
       const inc = u.income[String(slot)] || 0;
-      if (inc < 0 && !farAhead) continue;
+      if (inc < 0 && !farAhead && !full) continue;
       if (inc < 0 && myInc + inc < myInc * 0.5) continue;
       const kp = cfg.weak ? cfg.alpha * tv.kpOf(ui) * (1 - (u.air ? tBusy.air : tBusy.ground)) : Infinity;   // easy bots don't look
       const one = u.hp * u.copies;
@@ -1193,7 +1272,7 @@ export class Bot {
       // ground creeps sent now would still be walking when the target's Creep Fix sweeps them
       const walk = (u.flying ? (tv.geo ? tv.geo.airLen : EXIT_U) : tv.path) * TT[ui];
       const fixed = cfg.fixAware && !u.air && fixIn < walk + 4;   // the Creep Fix kills what is targeted as ground
-      opts.push({ id, u, ui, inc, kp, one, roi, st, fixed });
+      opts.push({ id, u, ui, inc, kp, one, roi, st, fixed, walk });
     }
     if (!opts.length) return;
     // a big send: enough copies to push leakGoal creeps through the target's defence
@@ -1202,36 +1281,36 @@ export class Bot {
       const budget = this.sendAcc + Math.max(0, myInc) * (1 - this.share) * cfg.saveTicks;
       for (const o of opts) {
         if (o.fixed || o.kp === Infinity) continue;
-        if (o.roi < cfg.roiMin * 0.5 && !(farAhead || o.inc >= 0 && tp.lives <= 6)) continue;
-        const kills = o.kp / o.u.hp;                                   // creeps of this type the target kills per pass
+        if (o.roi < cfg.roiMin * 0.5 && !(farAhead || full || o.inc >= 0 && tp.lives <= 6)) continue;
+        // creeps of this type the target kills per pass, and how many more for each further copy: the copies leave one
+        // press after another, so its towers are busy that much longer than with one group (STREAM of its walk)
+        const pass = o.kp / o.u.hp, each = pass * h.same / (o.walk * STREAM);
+        if (each >= o.u.copies) continue;                              // it kills them as fast as they can be sent
         const goal = Math.min(cfg.leakGoal, Math.max(1, tp.lives));
-        const n = Math.ceil((goal + kills) / o.u.copies);
+        const n = Math.ceil((goal + pass) / (o.u.copies - each));
         const nMax = Math.min(o.st.count, Math.floor(budget / o.u.cost));
         if (n > o.st.count || n * o.u.cost > budget) continue;
         const k = Math.max(n, Math.min(nMax, Math.floor(this.sendAcc / o.u.cost)));
-        const leaks = Math.max(0, k * o.u.copies - kills);
+        if (cfg.fixAware && !o.u.air && fixIn < o.walk + 4 + n * h.same) continue;   // the last of them would meet the Creep Fix
+        const leaks = Math.max(0, k * o.u.copies - pass - k * each);
         const gold = k * o.u.cost;
         const value = (o.inc * H * k - gold - (k * o.u.copies - leaks) * o.u.bounty) + Math.min(leaks, tp.lives + 3) * lifeVal;
-        const score = value / gold * this.noise();
+        const score = value / gold * worth(o) * this.noise();
         if (!burst || score > burst.score) burst = { ...o, n, k, gold: n * o.u.cost, score, leaks };
       }
     }
     // trickle: the best payback
     let trickle = null;
-    for (const o of opts) {
+    if (!full) for (const o of opts) {
       if (o.inc <= 0) continue;
-      const s = o.roi * this.noise();
-      if (s >= cfg.roiMin && (!trickle || s > trickle.score)) trickle = { ...o, score: s };
+      const s = o.roi * this.noise(), v = s * worth(o);
+      if (s >= cfg.roiMin && (!trickle || v > trickle.score)) trickle = { ...o, score: v };
     }
     if (burst && (!trickle || burst.score >= trickle.score * 0.8 || burst.leaks >= tp.lives)) {
       if (burst.gold <= this.sendAcc) {
-        let n = 0;
-        while (burst.st.count > 0 && this.sendAcc >= burst.u.cost && p.gold >= burst.u.cost && n < 64) {
-          const r = this.cmd({ type: 'send', unit: burst.id });
-          if (!r.ok) break;
-          n++; this.sendAcc -= burst.u.cost; this.stats.sends++; this.stats.sendGold += burst.u.cost;
-        }
-        if (n) this.stats.bursts++;
+        const left = Math.min(m.stockOf(slot, burst.id).count, Math.floor(this.sendAcc / burst.u.cost), 64);
+        this.burst = { id: burst.id, u: burst.u, left, to: T };
+        this.stats.bursts++;
         this.saving = null;
         return;
       }
@@ -1242,43 +1321,55 @@ export class Bot {
       }
       this.saving = null;
     } else this.saving = null;
-    // spend on payback sends
-    let sends = 0;
-    while (trickle && sends < cfg.maxSends) {
-      const u = trickle.u;
-      if (this.sendAcc < u.cost || p.gold < u.cost) break;
-      const r = this.cmd({ type: 'send', unit: trickle.id });
-      if (!r.ok) break;
-      sends++; this.sendAcc -= u.cost; this.stats.sends++; this.stats.sendGold += u.cost;
-      if (trickle.st.count < 1) {
-        // out of stock: next best
-        let nb = null;
-        for (const o of opts) {
-          if (o.inc <= 0 || o.st.count < 1) continue;
-          const s = o.roi;
-          if (s >= cfg.roiMin && (!nb || s > nb.score)) nb = { ...o, score: s };
-        }
-        trickle = nb;
+    // (a purse holds no more than RESOURCE_MAX: a push may never wait for more than it can hold)
+    this.sends = { opts, full, best: trickle, bank: Math.min(Math.max(500, myInc) * 6, 0.35 * RESOURCE_MAX) };
+  }
+  // Seconds to the next Creep Fix of lane T.
+  fixIn(T) { const per = FIX[String(T)]; return per ? per - (this.m.playTime % per) : Infinity; }
+  // The next send, as a press: the lumber send, the burst under way, payback sends, or a push of gold that piles up.
+  nextSend(p) {
+    const m = this.m, cfg = this.cfg, slot = this.slot;
+    if (m.phase === 'prep') return null;
+    const can = (id, u) => this.sendAcc >= u.cost && p.gold >= u.cost && u.lumber <= p.lumber && m.stockOf(slot, id).count > 0;
+    const copy = () => { const b = this.burst; return send(b.id, b.u, () => { b.left--; }); };   // the burst's next copy
+    const send = (id, u, more) => ({ op: { type: 'send', unit: id }, ok: () => can(id, u), done: (r) => {
+      if (!r.ok) { this.burst = null; this.sends = null; return; }
+      this.sendAcc -= u.cost; this.stats.sends++; this.stats.sendGold += u.cost; this.lastSend = id;
+      if (more) more();
+    } });
+    const lumber = this.nextLumber(p);
+    if (lumber) return lumber;
+    if (this.burst) {
+      const b = this.burst;
+      if (b.left > 0 && can(b.id, b.u) && m.next(slot) === b.to) return copy();
+      this.burst = null;
+      this.attack(p);        // it is out (or no longer possible): on to the next send at once
+      if (this.burst) return can(this.burst.id, this.burst.u) ? copy() : null;
+    }
+    const S = this.sends;
+    if (!S) return null;
+    if (S.best && m.stockOf(slot, S.best.id).count < 1) {   // out of stock: the next best
+      const flow = this.perPress(this.sendAcc, Math.max(0, p.income) * (1 - this.share));
+      S.best = null;
+      for (const o of S.opts) {
+        if (o.inc <= 0 || o.st.count < 1 || o.roi < cfg.roiMin) continue;
+        const v = o.roi * pressWorth(o.u.cost, flow);
+        if (!S.best || v > S.best.score) S.best = { ...o, score: v };
       }
     }
+    if (S.best && can(S.best.id, S.best.u)) return send(S.best.id, S.best.u);
     // gold piling up with no payback send left in stock: put it into the most HP per gold that doesn't cost income,
     // so two careful players can't sit behind their mazes forever
-    const bank = Math.max(500, myInc) * 6;
-    if (!this.saving && this.sendAcc > bank) {
-      let push = null;
-      for (const o of opts) {
-        if (o.inc < 0 || o.st.count < 1 || o.u.cost > this.sendAcc) continue;
-        const s = o.one / o.u.cost * (1 + Math.max(0, o.roi));
-        if (!push || s > push.score) push = { ...o, score: s };
-      }
-      let n = 0;
-      while (push && push.st.count > 0 && this.sendAcc > bank * 0.5 && this.sendAcc >= push.u.cost && p.gold >= push.u.cost && n < cfg.maxSends) {
-        const r = this.cmd({ type: 'send', unit: push.id });
-        if (!r.ok) break;
-        n++; this.sendAcc -= push.u.cost; this.stats.sends++; this.stats.sendGold += push.u.cost;
-      }
-      if (n) this.stats.pushes++;
+    if (this.saving || this.sendAcc <= S.bank * (this.pushing ? 0.5 : 1)) { this.pushing = false; return null; }
+    const flow = this.perPress(this.sendAcc, Math.max(0, p.income) * (1 - this.share));
+    let push = null;
+    for (const o of S.opts) {
+      if ((S.full ? o.fixed : o.inc < 0) || !can(o.id, o.u)) continue;
+      const v = S.full ? o.one / Math.max(1, o.kp) : o.one / o.u.cost * (1 + Math.max(0, o.roi)) * pressWorth(o.u.cost, flow);
+      if (!push || v > push.score) push = { ...o, score: v };
     }
+    if (!push) { this.pushing = false; return null; }
+    return send(push.id, push.u, () => { if (!this.pushing) { this.pushing = true; this.stats.pushes++; } });
   }
 
   // A short summary for reports and debugging.

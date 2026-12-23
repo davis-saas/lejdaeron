@@ -10,31 +10,33 @@
 //   - the shrines' sends, the vault's spells, the mode line (Red, the first seconds);
 //   - Home / F1 shows your area, F2 the enemy's half, the scoreboard's rows each player's area.
 // The world the Line Tower Wars screen draws is a view of the match: src/client/ttw_view.js (its fog included).
-import { createLocalSession } from '../session_local.js?v=81e39cbc57a8';
-import { TTW_MAP, TTW_RULES, TTW_START } from '../data/ttw.js?v=81e39cbc57a8';
-import { TTW_RACES, TTW_ABILITIES } from '../data/ttw_races.js?v=81e39cbc57a8';
-import { TTW_TOWER_DEFS, creepDef } from '../data/ttw_defs.js?v=81e39cbc57a8';
-import { halfGeometry } from '../ttw/field.js?v=81e39cbc57a8';
-import { VAULT } from '../ttw/vault.js?v=81e39cbc57a8';
-import { SLOTS } from '../ttw/match.js?v=81e39cbc57a8';
-import { LtwMode } from './ltw.js?v=81e39cbc57a8';
-import { TtwRenderer, renderOfWorld, artOf } from './ttw_art.js?v=81e39cbc57a8';
-import { TtwHud } from './ttw_hud.js?v=81e39cbc57a8';
-import { TtwView, defP } from './ttw_view.js?v=81e39cbc57a8';
-import { pickShrines, whyNotPick, titleLine, boardModel, count, commands, MOVE } from './ttw_card.js?v=81e39cbc57a8';
-import { MAP } from './maps.js?v=81e39cbc57a8';
-import { lastInput } from './touch.js?v=81e39cbc57a8';
-import { screen, hideScreen } from './screens.js?v=81e39cbc57a8';
-import { TTW_HEX as PLAYER_HEX, TTW_TEXT as PLAYER_TEXT, DIFF_NAME, esc, short } from './common.js?v=81e39cbc57a8';
-import { sx, sy } from '../render.js?v=81e39cbc57a8';
+import { createLocalSession } from '../session_local.js?v=699a447cb7ee';
+import { TTW_MAP, TTW_RULES, TTW_START } from '../data/ttw.js?v=699a447cb7ee';
+import { TTW_RACES, TTW_ABILITIES } from '../data/ttw_races.js?v=699a447cb7ee';
+import { TTW_TOWER_DEFS, creepDef } from '../data/ttw_defs.js?v=699a447cb7ee';
+import { halfGeometry } from '../ttw/field.js?v=699a447cb7ee';
+import { VAULT } from '../ttw/vault.js?v=699a447cb7ee';
+import { SLOTS } from '../ttw/match.js?v=699a447cb7ee';
+import { LtwMode, TOUCH_GROUP, MOUSE_GROUP } from './ltw.js?v=699a447cb7ee';
+import { membersOf, typeOf } from './group.js?v=699a447cb7ee';
+import { TtwRenderer, renderOfWorld, artOf } from './ttw_art.js?v=699a447cb7ee';
+import { TtwHud } from './ttw_hud.js?v=699a447cb7ee';
+import { TtwView, defP } from './ttw_view.js?v=699a447cb7ee';
+import { pickShrines, whyNotPick, titleLine, boardModel, count, commands, MOVE } from './ttw_card.js?v=699a447cb7ee';
+import { MAP } from './maps.js?v=699a447cb7ee';
+import { lastInput } from './touch.js?v=699a447cb7ee';
+import { screen, hideScreen } from './screens.js?v=699a447cb7ee';
+import { TTW_HEX as PLAYER_HEX, TTW_TEXT as PLAYER_TEXT, DIFF_NAME, esc, short } from './common.js?v=699a447cb7ee';
+import { sx, sy } from '../render.js?v=699a447cb7ee';
 
 const $ = (id) => document.getElementById(id);
 // ---------------------------------------------------------------------------------------------------- help
 const ttwKeys = (practice, online = false) => `<ul class="ov-keys">
-  <li class="touch-keys">On a touch screen: tap a button or a unit. To build, tap a tile of your area, then tap it again. Drag to move the view, pinch to zoom, hold a button or a unit for its details.</li>
+  <li class="touch-keys">On a touch screen: tap a button or a unit. To build, tap a tile of your area, then tap it again. ${TOUCH_GROUP} Drag to move the view, pinch to zoom, hold a button or a unit for its details.</li>
   <li>From ${TTW_RULES.pick.from} s pick a race (${TTW_RULES.pick.gold} gold) on the <b>Builder</b> tab or the summoning shrines' screen; <b>-random</b> gives a free one until ${TTW_RULES.pick.random.until} s, <b>-repick</b> (${TTW_RULES.pick.repick.gold} gold) another once.</li>
   <li>Every round (${TTW_RULES.round.every} s) pays your income and refills your lumber, the round's send limit: each send costs its gold and lumber and adds its income. A creep that boards your team's ship costs a life; the team at 0 lives loses.</li>
   <li class="mouse-keys">The card's keys are the map's own (the grid keys <b>Q W E R</b> / <b>A S D F</b> / <b>Z X C V</b> where it gives none). <b>Shift</b> keeps building. <b>Tab</b> switches between Builder, Shrine, Boss Shrine and Vault. <b>Delete</b> sells the selected tower.</li>
+  ${MOUSE_GROUP}
   <li class="mouse-keys">Pan with the arrow keys, the screen edges or a right or middle drag, zoom with the wheel. <b>Home</b> or <b>F1</b> shows your area, <b>F2</b> the enemy's half; the scoreboard's rows show each player's area.</li>
   <li class="touch-keys">The speech bubble at the top opens the chat line for the map's commands (<b>-random</b>, <b>-repick</b>, <b>-swap</b>, <b>-or</b>${practice ? ', <b>-gold</b>' : ''}).${practice ? '' : ' With a teammate\'s tower selected, <b>-gg N</b> gives them gold, <b>-gl N</b> lumber, and <b>-share</b> lets them command your towers.'} <b>-income</b>, <b>-value</b> and <b>-ct</b> list every player's income, value and average creep time.</li>
   <li class="mouse-keys"><b>Enter</b> opens the chat line for the map's commands (<b>-random</b>, <b>-repick</b>, <b>-swap</b>, <b>-or</b>${practice ? ', <b>-gold</b>' : ''}).${practice ? '' : ' With a teammate\'s tower selected, <b>-gg N</b> gives them gold, <b>-gl N</b> lumber, and <b>-share</b> lets them command your towers.'} <b>-income</b>, <b>-value</b> and <b>-ct</b> list every player's income, value and average creep time.</li>
@@ -118,8 +120,24 @@ export class TtwMode extends LtwMode {
     return op;
   }
 
+  // a box, a double click and Shift take my own towers, not my teammates'
+  isMine(slot, o) { return super.isMine(slot, o) && o.owner === this.slot; }
+  myTowers() { return super.myTowers().filter(t => t.owner === this.slot); }
+  synced() { this.tv.sync(); }
+  // A group's Cancel also stops what is still going out: the selected towers' orders to this type or up to it that have
+  // not been sent, and the ones sent that do not show here yet are cancelled with the rest.
+  groupOrder(o) {
+    const s = this.view.sel;
+    if (o.ops[0].type === 'cancel' && s) {
+      const ids = new Set(o.ops.map(op => op.tower)), late = this.orders.recall(membersOf(s), typeOf(s.o)).filter(t => !ids.has(t.id));
+      o = { ...o, ops: [...o.ops, ...late.map(t => ({ type: 'cancel', tower: t.id }))] };
+    }
+    return super.groupOrder(o);
+  }
+
   // ---------------------------------------------------------------- the card's buttons
   runCell(c) {
+    if (c.ops) { this.hud.confirm = null; return this.groupOrder({ ...c.order, ops: c.ops }); }
     if (c.op) {
       const op = c.op;
       return this.cmd(op).then((r) => {
@@ -134,6 +152,8 @@ export class TtwMode extends LtwMode {
       case 'keep': this.actions.keep(); break;
       case 'move': this.place(MOVE); break;
       case 'cancel': this.actions.cancel(); break;
+      case 'ask': this.hud.ask(this.view.sel, 'sell'); break;
+      case 'keepAll': this.hud.confirm = null; break;
     }
     this.hud.refresh(true);
   }
@@ -167,7 +187,7 @@ export class TtwMode extends LtwMode {
     if (h.slot !== this.tv.team || h.c < 0) return this.hud.error("Can't build there.");
     const [c, r] = this.island(h.c, h.r);
     if (def.move) { this.actions.cancel(); return this.cmd({ type: 'moveBuilder', c, r }); }
-    this.session.command({ type: 'build', unit: def.id, c, r }).then((res) => {
+    this.send({ type: 'build', unit: def.id, c, r }).then((res) => {
       if (!this.active) return;
       if (!res.ok) { this.hud.error(res.why); if (res.why === 'Not enough gold.') this.actions.cancel(); return; }
       this.tv.sync();

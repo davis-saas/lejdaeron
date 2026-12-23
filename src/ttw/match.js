@@ -27,15 +27,15 @@
 // slots may pick one race; the map lets a race be picked once), training (force or forbid training mode) }.
 // Events: m.events (message, round, send, board, explode, lives, firstLeak, income, pick, unpick, build, upgrade, built,
 // sold, research, shrine, left, over, chat); m.fields[team].events (spawn, death, shot, impact, creepAttack, explode, expire, remove ...).
-import { MatchBase, TPS, STEP, ticksOf } from '../match_base.js?v=81e39cbc57a8';
-import { mulberry32 } from '../rng.js?v=81e39cbc57a8';
-import { TTW_RULES, TTW_START, TTW_SHRINES, TTW_MAP, TTW_AREAS, TTW_CONSTANTS } from '../data/ttw.js?v=81e39cbc57a8';
-import { TTW_BLOCK_DEF, creepDef, raceOf, towerDef, researchBonus, researchCost, builderFood } from '../data/ttw_defs.js?v=81e39cbc57a8';
-import { TTW_RACE_UNITS, TTW_RESEARCHES } from '../data/ttw_races.js?v=81e39cbc57a8';
-import { TtwField } from './field.js?v=81e39cbc57a8';
-import * as Races from './races.js?v=81e39cbc57a8';
-import * as Vault from './vault.js?v=81e39cbc57a8';
-import { tradeChat, setControl } from './trade.js?v=81e39cbc57a8';
+import { MatchBase, TPS, STEP, ticksOf } from '../match_base.js?v=699a447cb7ee';
+import { mulberry32 } from '../rng.js?v=699a447cb7ee';
+import { TTW_RULES, TTW_START, TTW_SHRINES, TTW_MAP, TTW_AREAS, TTW_CONSTANTS } from '../data/ttw.js?v=699a447cb7ee';
+import { TTW_BLOCK_DEF, creepDef, raceOf, towerDef, researchBonus, researchCost, builderFood } from '../data/ttw_defs.js?v=699a447cb7ee';
+import { TTW_RACE_UNITS, TTW_RESEARCHES } from '../data/ttw_races.js?v=699a447cb7ee';
+import { TtwField } from './field.js?v=699a447cb7ee';
+import * as Races from './races.js?v=699a447cb7ee';
+import * as Vault from './vault.js?v=699a447cb7ee';
+import { tradeChat, setControl } from './trade.js?v=699a447cb7ee';
 
 export { TPS, STEP };
 const R = TTW_RULES, S = TTW_START;

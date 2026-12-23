@@ -11,12 +11,12 @@
 //   it), and the rules played on it: absent for Line Tower Wars', 'gemtd' for Gem TD's own on its map, 'ttw' for Tropical
 //   Tower Wars' own on its map)
 //   session.kind, .me, .world, .command(op) -> Promise<{ ok, why }>, .tick(realDt), .on(type, fn), .close()
-import { Replica } from './replica.js?v=81e39cbc57a8';
-import { PREP_TIME, PREP_MAX } from '../match.js?v=81e39cbc57a8';
-import { isMapId, mapPlayers } from '../maps.js?v=81e39cbc57a8';
-import { newNonce, verify } from './auth.js?v=81e39cbc57a8';
-import * as P from './protocol.js?v=81e39cbc57a8';
-import * as CFG from './config.js?v=81e39cbc57a8';
+import { Replica } from './replica.js?v=699a447cb7ee';
+import { PREP_TIME, PREP_MAX } from '../match.js?v=699a447cb7ee';
+import { isMapId, mapPlayers } from '../maps.js?v=699a447cb7ee';
+import { newNonce, verify } from './auth.js?v=699a447cb7ee';
+import * as P from './protocol.js?v=699a447cb7ee';
+import * as CFG from './config.js?v=699a447cb7ee';
 
 const { C, H } = P;
 const LEAVE_LINGER = 500;   // ms the link stays open after a LEAVE, so the host gets it

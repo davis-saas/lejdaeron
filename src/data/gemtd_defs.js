@@ -24,8 +24,8 @@
 // `killLevels`, `markers` (abilities the script only reads), `triggered` (the map's rule: a 1 - 1 attack deals no attack
 // damage, it only triggers abilities), the round links (combine, downgrade, recipe, partOf, upgradesTo ...).
 import { GEMTD_TOWERS, GEMTD_LEVELS, GEMTD_BOSSES, GEMTD_ROCK, GEMTD_ABILITIES, GEMTD_MECHANICS, GEMTD_RULES, GEMTD_BUILDER,
-  GEMTD_RANDOM_GEM } from './gemtd.js?v=81e39cbc57a8';
-import { nsKey } from '../defs.js?v=81e39cbc57a8';
+  GEMTD_RANDOM_GEM } from './gemtd.js?v=699a447cb7ee';
+import { nsKey } from '../defs.js?v=699a447cb7ee';
 
 const NS = 'gemtd';
 export const GEMTD_ASSUMED = [];

@@ -3,7 +3,7 @@
 // loaded image (src/assets.js art.at). `add` sheets are light only and go in a 'lighter' batch, `alpha` sheets are
 // drawn normally; the caller sets the blend and the alpha. Turned sheets (missiles, muzzle flashes, beams) are drawn
 // about their anchor; a beam is also stretched along its length (kx).
-import { art } from './assets.js?v=81e39cbc57a8';
+import { art } from './assets.js?v=699a447cb7ee';
 
 let EFFECTS = {};
 export function setEffects(man) { EFFECTS = (man && man.effects) || {}; GROUND.clear(); }

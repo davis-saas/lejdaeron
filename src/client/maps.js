@@ -3,9 +3,9 @@
 // tools/make_map_previews.mjs), ttw.jpg and gemtd.jpg come from the map research (docs/maps-research.md). A map with no
 // modes is not playable yet: its card is locked and starts nothing. The paths are written out in full so that
 // tools/publish.mjs, which copies every assets/... path a module names, publishes the pictures.
-import { BUILD } from '../assets.js?v=81e39cbc57a8';
-import { GEMTD_RULES, GEMTD_FIELDS } from '../data/gemtd.js?v=81e39cbc57a8';
-import { TTW_RULES, TTW_START } from '../data/ttw.js?v=81e39cbc57a8';
+import { BUILD } from '../assets.js?v=699a447cb7ee';
+import { GEMTD_RULES, GEMTD_FIELDS } from '../data/gemtd.js?v=699a447cb7ee';
+import { TTW_RULES, TTW_START } from '../data/ttw.js?v=699a447cb7ee';
 
 const GEMS = GEMTD_RULES.gemsPerRound, LEVELS = GEMTD_RULES.finalLevel, CHECKPOINTS = GEMTD_FIELDS[0].checkpoints.length;
 

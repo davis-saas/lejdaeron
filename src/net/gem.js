@@ -21,14 +21,14 @@
 //   [f64 x, f64 y] (a slate pushed off its tile centre: exact, so the stacking checks answer as the host's), uv kills,
 //   uv mana (rounded)
 // and in the TSTATS block: uv id, uv kills, uv mana (rounded).
-import { GemField, gemLayout, levelCreep } from '../gemtd/field.js?v=81e39cbc57a8';
-import { GemMatch } from '../gemtd/match.js?v=81e39cbc57a8';
-import { MatchBase, TPS } from '../match_base.js?v=81e39cbc57a8';
-import { Field } from '../field.js?v=81e39cbc57a8';
-import { GEMTD_RULES } from '../data/gemtd.js?v=81e39cbc57a8';
-import { GEMTD_MINER_DEF } from '../data/gemtd_defs.js?v=81e39cbc57a8';
-import { defKey } from '../defs.js?v=81e39cbc57a8';
-import { BT } from './protocol.js?v=81e39cbc57a8';
+import { GemField, gemLayout, levelCreep } from '../gemtd/field.js?v=699a447cb7ee';
+import { GemMatch } from '../gemtd/match.js?v=699a447cb7ee';
+import { MatchBase, TPS } from '../match_base.js?v=699a447cb7ee';
+import { Field } from '../field.js?v=699a447cb7ee';
+import { GEMTD_RULES } from '../data/gemtd.js?v=699a447cb7ee';
+import { GEMTD_MINER_DEF } from '../data/gemtd_defs.js?v=699a447cb7ee';
+import { defKey } from '../defs.js?v=699a447cb7ee';
+import { BT } from './protocol.js?v=699a447cb7ee';
 
 const R = GEMTD_RULES;
 export const STAGES = ['countdown', 'build', 'choose', 'wave', 'lost', 'done', 'left'];

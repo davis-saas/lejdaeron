@@ -9,10 +9,10 @@
 //   - recipes collected over rounds (Combine Special): which recipe a kept piece belongs to;
 //   - Extra Chance: the targets, their cost, the round's 5 pre-rolled gems.
 // Every number comes from src/data/gemtd.js (GEMTD_RULES, the abilities) and the adapter src/data/gemtd_defs.js.
-import { GEMTD_RULES, GEMTD_ABILITIES, GEMTD_KINDS, GEMTD_GEM_TABLE, GEMTD_QUALITIES } from '../data/gemtd.js?v=81e39cbc57a8';
-import { GEMTD_TOWER_DEFS } from '../data/gemtd_defs.js?v=81e39cbc57a8';
-import { nsKey } from '../defs.js?v=81e39cbc57a8';
-import { TILE, isAirTarget } from '../field.js?v=81e39cbc57a8';
+import { GEMTD_RULES, GEMTD_ABILITIES, GEMTD_KINDS, GEMTD_GEM_TABLE, GEMTD_QUALITIES } from '../data/gemtd.js?v=699a447cb7ee';
+import { GEMTD_TOWER_DEFS } from '../data/gemtd_defs.js?v=699a447cb7ee';
+import { nsKey } from '../defs.js?v=699a447cb7ee';
+import { TILE, isAirTarget } from '../field.js?v=699a447cb7ee';
 
 const R = GEMTD_RULES;
 const def = (id) => GEMTD_TOWER_DEFS[nsKey('gemtd', id)] || null;

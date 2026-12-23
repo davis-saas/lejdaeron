@@ -12,14 +12,14 @@
 // Per frame: the ground chunks in view (made at the current zoom, LRU), the area marks (dimmed areas of absent or
 // eliminated players, spawn and exit glows, checkpoint runes), then one depth sort of every area's towers, creeps,
 // corpses and tech area with the props in view, then missiles, particles and bars per area, then the name plates.
-import { P, K, TK, sx, sy, hexA } from '../render.js?v=81e39cbc57a8';
-import { SIN, TOP, TILE } from '../level.js?v=81e39cbc57a8';
-import { mulberry32 } from '../rng.js?v=81e39cbc57a8';
-import { art, loadImage } from '../assets.js?v=81e39cbc57a8';
-import { canvasScale, LIGHT } from '../device.js?v=81e39cbc57a8';
-import { LaneRenderer, mirrorPattern } from './lanes.js?v=81e39cbc57a8';
-import { PLAYER_HEX, PLAYER_TEXT, botNamed } from './common.js?v=81e39cbc57a8';
-import { layoutFor, mapPlayers } from '../maps.js?v=81e39cbc57a8';
+import { P, K, TK, sx, sy, hexA } from '../render.js?v=699a447cb7ee';
+import { SIN, TOP, TILE } from '../level.js?v=699a447cb7ee';
+import { mulberry32 } from '../rng.js?v=699a447cb7ee';
+import { art, loadImage } from '../assets.js?v=699a447cb7ee';
+import { canvasScale, LIGHT } from '../device.js?v=699a447cb7ee';
+import { LaneRenderer, mirrorPattern } from './lanes.js?v=699a447cb7ee';
+import { PLAYER_HEX, PLAYER_TEXT, botNamed } from './common.js?v=699a447cb7ee';
+import { layoutFor, mapPlayers } from '../maps.js?v=699a447cb7ee';
 
 const WT = 128;                 // WC3 units per tile
 const CH = 16;                  // tiles per ground chunk side
@@ -163,13 +163,13 @@ function mapArtOf(man, plan) {
 export async function loadBackground(plan) {
   try {
     if (plan.id === 'gemtd') {
-      const { GEMTD_MAP: M } = await import('../data/gemtd.js?v=81e39cbc57a8');
+      const { GEMTD_MAP: M } = await import('../data/gemtd.js?v=699a447cb7ee');
       const kinds = new Uint8Array(M.cols * M.rows);
       for (let r = 0; r < M.rows; r++) for (let c = 0; c < M.cols; c++) kinds[r * M.cols + c] = MASK_KIND[M.mask[r][c]] ?? BLOCK;
       return { cols: M.cols, rows: M.rows, ox: Math.round((M.origin[0] - plan.ref.x) / WT), oy: Math.round((plan.ref.y - M.origin[1]) / WT), kinds };
     }
     if (plan.id === 'ttw') {
-      const { TTW_TERRAIN: T, TTW_MAP: TM } = await import('../data/ttw.js?v=81e39cbc57a8');
+      const { TTW_TERRAIN: T, TTW_MAP: TM } = await import('../data/ttw.js?v=699a447cb7ee');
       const kinds = new Uint8Array(T.cols * T.rows), Ly = T.layers, pl = TM.playable;
       const texKind = (ch) => {
         const name = T.textures[ch.charCodeAt(0) - 97] || '';
@@ -572,6 +572,7 @@ export class WorldRenderer extends LaneRenderer {
     // 5. name plates
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     for (const i of vis) this.plate(ctx, world, order[i], i, cam, view);
+    if (view.box) { ctx.setTransform(s, 0, 0, s, tx, ty); this.selectBox(ctx, view.box, 1 / cam.zoom); }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
   // The ground of the areas nobody plays (absent, out, left) as one path each, without the tiles a living player's area
@@ -619,7 +620,8 @@ export class WorldRenderer extends LaneRenderer {
       for (const c of lane.creeps) if (vis(c)) this.blob(ctx, sx(c.x) + 1, sy(c.y) + 1, P * (c.def.flying ? 0.16 : 0.2), c.def.flying ? 0.12 : 0.16);
     }
     this.auraRings(ctx, lane, vis, t);
-    if (sel) {
+    if (sel && view.sel.group) this.groupRings(ctx, view.sel, vis);
+    else if (sel) {
       if (sel.def.upgrades || sel.def.tech) this.selection(ctx, sx(sel.x), sy(sel.y), P * 0.5, sel.owner === (view.player ?? view.me) ? '#5aff4a' : '#ffd84a');
       else this.selection(ctx, sx(sel.x), sy(sel.y), P * (sel.def.flying ? 0.3 : 0.34), '#ff4a3a');
       const tg = sel.attacking;

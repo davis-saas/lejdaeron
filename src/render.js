@@ -4,11 +4,11 @@
 // src/assets.js towerStrip) on every shot and six of them an idle loop, and the effect sheets (src/sheets.js, src/fx.js,
 // docs/FX-v2.md) lay frost, poison, fire and stun over creeps and aura rings under towers and creeps. Nothing is
 // mirrored: the light and the cast shadows are baked per facing.
-import { COLS, ROWS, SIN, COS, TOP, SCREEN_W, SCREEN_H, buildable, TILE } from './level.js?v=81e39cbc57a8';
-import { art, tintedFrame, towerStrip } from './assets.js?v=81e39cbc57a8';
-import { pixelRatio, canvasScale, LIGHT } from './device.js?v=81e39cbc57a8';
-import { setEffects, sheet, drawFrame, loopFrame } from './sheets.js?v=81e39cbc57a8';
-import { artKey } from './defs.js?v=81e39cbc57a8';
+import { COLS, ROWS, SIN, COS, TOP, SCREEN_W, SCREEN_H, buildable, TILE } from './level.js?v=699a447cb7ee';
+import { art, tintedFrame, towerStrip } from './assets.js?v=699a447cb7ee';
+import { pixelRatio, canvasScale, LIGHT } from './device.js?v=699a447cb7ee';
+import { setEffects, sheet, drawFrame, loopFrame } from './sheets.js?v=699a447cb7ee';
+import { artKey } from './defs.js?v=699a447cb7ee';
 
 export const P = 48;                 // logical px per tile
 export const K = P / 96;             // sprites are rendered at 96 px per tile
@@ -226,6 +226,28 @@ export class Renderer {
     }
     ctx.restore();
   }
+  // A ring under every tower of a group (src/client/group.js), the type the orders go to brighter than the rest: one
+  // path a colour, so 200 towers cost six strokes. The core line covers what is under it: on pale sand the added light of
+  // many rings would turn it all yellow. vis(t): which of them are in view.
+  groupRings(ctx, sel, vis = null) {
+    const id = sel.o.def.id, r = P * 0.5;
+    ctx.save();
+    for (const on of [false, true]) {
+      ctx.beginPath();
+      for (const t of sel.group) if ((t.def.id === id) === on && (!vis || vis(t))) { const X = sx(t.x), Y = sy(t.y); ctx.moveTo(X + r, Y); ctx.ellipse(X, Y, r, r * SIN, 0, 0, Math.PI * 2); }
+      for (const [w, a, mix] of [[5, 0.3, 'source-over'], [4, 0.14, 'lighter'], [1.8, 0.95, 'source-over']]) {
+        ctx.globalCompositeOperation = mix; ctx.lineWidth = w; ctx.strokeStyle = w === 5 ? hexA('#0a3008', a) : hexA(on ? '#46ff36' : '#2f9a5c', a); ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+  // The selection box being dragged, a and b its corners in the world's logical px, css: one css px of the view in them.
+  selectBox(ctx, { a, b }, css) {
+    const x = Math.min(a.X, b.X), y = Math.min(a.Y, b.Y), w = Math.abs(a.X - b.X), h = Math.abs(a.Y - b.Y);
+    ctx.fillStyle = 'rgba(90,255,74,0.08)'; ctx.fillRect(x, y, w, h);
+    ctx.lineWidth = 3 * css; ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.strokeRect(x, y, w, h);
+    ctx.lineWidth = 1.25 * css; ctx.strokeStyle = '#5aff4a'; ctx.strokeRect(x, y, w, h);
+  }
   glow(ctx, X, Y, r, color, a = 0.7) {
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
     const g = ctx.createRadialGradient(X, Y, 0, X, Y, r);
@@ -347,7 +369,8 @@ export class Renderer {
     const baked = this.man.shadows;   // Cycles sprites carry their own cast shadows; keep only a faint contact shadow
     for (const tw of game.towers) this.blob(ctx, sx(tw.x) + 1, sy(tw.y) + 1, P * 0.42, baked ? 0.14 : 0.34);
     for (const c of game.creeps) this.blob(ctx, sx(c.x) + 1, sy(c.y) + 1, P * (c.def.flying ? 0.16 : 0.2), baked ? (c.def.flying ? 0.12 : 0.16) : 0.3);
-    if (sel) {
+    if (view.sel && view.sel.group) this.groupRings(ctx, view.sel);
+    else if (sel) {
       if (sel.def && sel.def.range) this.selection(ctx, sx(sel.x), sy(sel.y), P * 0.5, '#5aff4a');
       else if (sel.hp !== undefined) this.selection(ctx, sx(sel.x), sy(sel.y), P * (sel.def.flying ? 0.3 : 0.34), '#ff4a3a');
     }
@@ -373,6 +396,7 @@ export class Renderer {
     for (const c of game.creeps) this.healthBar(ctx, c, game);
     for (const tw of game.towers) if (tw.building > 0) this.buildBar(ctx, tw);
     fx.drawTexts(ctx);
+    if (view.box) this.selectBox(ctx, view.box, 1 / cam.zoom);
   }
 
   // The terrain's water glints (manifest terrain_fx: { x, y, z, phase }), light added over the ground.

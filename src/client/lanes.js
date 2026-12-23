@@ -4,15 +4,15 @@
 // unchanged. Per frame: the lane ground (cached at the current zoom, one canvas shared by every lane) for each lane in
 // view, then each lane's depth-sorted props, towers, creeps and tech area, then missiles, particles and bars, then the
 // name plates.
-import { Renderer, P, K, TK, sx, sy, hexA, drawFlame, arrived } from '../render.js?v=81e39cbc57a8';
-import { SIN, TOP, TILE } from '../level.js?v=81e39cbc57a8';
-import { SPAWN_U, EXIT_U, LANE_ROWS } from '../lane.js?v=81e39cbc57a8';
-import { mulberry32 } from '../rng.js?v=81e39cbc57a8';
-import { art, src } from '../assets.js?v=81e39cbc57a8';
-import { pixelRatio, canvasScale, LIGHT } from '../device.js?v=81e39cbc57a8';
-import { sheet, drawFrame, loopFrame } from '../sheets.js?v=81e39cbc57a8';
-import { LANE_PITCH, LANE_X0, LANE_X1, LANE_Y0, LANE_Y1, BAND, laneDY, PLAYER_HEX, PLAYER_TEXT, techArea, botNamed } from './common.js?v=81e39cbc57a8';
-import { artKey } from '../defs.js?v=81e39cbc57a8';
+import { Renderer, P, K, TK, sx, sy, hexA, drawFlame, arrived } from '../render.js?v=699a447cb7ee';
+import { SIN, TOP, TILE } from '../level.js?v=699a447cb7ee';
+import { SPAWN_U, EXIT_U, LANE_ROWS } from '../lane.js?v=699a447cb7ee';
+import { mulberry32 } from '../rng.js?v=699a447cb7ee';
+import { art, src } from '../assets.js?v=699a447cb7ee';
+import { pixelRatio, canvasScale, LIGHT } from '../device.js?v=699a447cb7ee';
+import { sheet, drawFrame, loopFrame } from '../sheets.js?v=699a447cb7ee';
+import { LANE_PITCH, LANE_X0, LANE_X1, LANE_Y0, LANE_Y1, BAND, laneDY, PLAYER_HEX, PLAYER_TEXT, techArea, botNamed } from './common.js?v=699a447cb7ee';
+import { artKey } from '../defs.js?v=699a447cb7ee';
 
 // One band, logical px. The lane art may reach past the plazas (manifest.lane x0, x1: water beyond them); the
 // constructor takes its extent from the manifest.
@@ -299,6 +299,7 @@ export class LaneRenderer extends Renderer {
     // 4. name plates, in screen space so they stay readable at every zoom
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     for (let i = i0; i <= i1; i++) this.plate(ctx, world, order[i], i, cam, view);
+    if (view.box) { ctx.setTransform(s, 0, 0, s, tx, ty); this.selectBox(ctx, view.box, 1 / cam.zoom); }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
@@ -390,7 +391,8 @@ export class LaneRenderer extends Renderer {
       for (const c of lane.creeps) if (vis(c)) this.blob(ctx, sx(c.x) + 1, sy(c.y) + 1, P * (c.def.flying ? 0.16 : 0.2), c.def.flying ? 0.12 : 0.16);
     }
     this.auraRings(ctx, lane, vis, t);
-    if (sel) {
+    if (sel && view.sel.group) this.groupRings(ctx, view.sel, vis);
+    else if (sel) {
       if (sel.def.upgrades || sel.def.tech) this.selection(ctx, sx(sel.x), sy(sel.y), P * 0.5, sel.owner === view.me ? '#5aff4a' : '#ffd84a');
       else this.selection(ctx, sx(sel.x), sy(sel.y), P * (sel.def.flying ? 0.3 : 0.34), '#ff4a3a');
       // what a selected attacker is hitting (phase 3): a tower in this lane, or another player's creep, ringed in

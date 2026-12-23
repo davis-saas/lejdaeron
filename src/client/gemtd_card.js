@@ -9,17 +9,20 @@
 //       'tab', 'ecKinds', 'ecSlates', 'ecBack', 'recipes') }
 //   view: { sel: { slot, o } | null, placing: def | null, aim: { kind: 'swap' | 'teleport', tower } | null,
 //           tab: 'miner' | 'mine', ecMenu: null | 'kinds' | 'slates' }
+//     group: [my towers of the selection's active type, the lead first] for many selected (src/client/group.js): the card
+//     has Remove for rocks and the upgrade for specials, cells with count, ops: [session commands] and order (LtwMode.groupOrder)
 // The Miner's card (nothing of mine selected): Place Random Gem, Swap, and in the map's windows its -maze and -extra
 // switches; -air and the recipes. The Mine's card: Gem Quality research, Extra Chance and its targets, the Extra Chance
 // information.
 // A tower of mine: a placed gem's choice (Keep, Downgrade, Combine x2 / x3 / x4, the one-hit special, Keep Slate, Keep
 // Slate Combination), Remove on a rock, a special's upgrade, Combine Special, a slate's Teleport, Swap.
-import { GEMTD_RULES, GEMTD_QUALITIES, GEMTD_ABILITIES, GEMTD_TOWERS, GEMTD_RANDOM_GEM, GEMTD_ROCK } from '../data/gemtd.js?v=81e39cbc57a8';
-import { GEMTD_TOWER_DEFS, GEMTD_RANDOM_GEM_DEF } from '../data/gemtd_defs.js?v=81e39cbc57a8';
-import { towerDef } from '../gemtd/field.js?v=81e39cbc57a8';
-import { mazeOpen, extraOpen } from '../gemtd/match.js?v=81e39cbc57a8';
-import { EXTRA_TARGETS, extraCost, isSlate, COLLECT_RECIPE } from '../gemtd/specials.js?v=81e39cbc57a8';
-import { short } from './common.js?v=81e39cbc57a8';
+import { GEMTD_RULES, GEMTD_QUALITIES, GEMTD_ABILITIES, GEMTD_TOWERS, GEMTD_RANDOM_GEM, GEMTD_ROCK } from '../data/gemtd.js?v=699a447cb7ee';
+import { GEMTD_TOWER_DEFS, GEMTD_RANDOM_GEM_DEF } from '../data/gemtd_defs.js?v=699a447cb7ee';
+import { towerDef } from '../gemtd/field.js?v=699a447cb7ee';
+import { mazeOpen, extraOpen } from '../gemtd/match.js?v=699a447cb7ee';
+import { EXTRA_TARGETS, extraCost, isSlate, COLLECT_RECIPE } from '../gemtd/specials.js?v=699a447cb7ee';
+import { short } from './common.js?v=699a447cb7ee';
+import { plan, priceLines } from './group.js?v=699a447cb7ee';
 
 const R = GEMTD_RULES;
 export const CARD_KEYS = ['Q', 'W', 'E', 'R', 'A', 'S', 'D', 'F', 'Z', 'X', 'C', 'V'];
@@ -159,6 +162,7 @@ function buildCard(w, me, view) {
       f.swapFirst ? 'swapCancel' : 'cancel');
     return list;
   }
+  if (sel && view.group) return groupCard(w, me, view.group, put, list);
   if (sel) return towerCard(w, me, sel, put, cancel, list);
   if (view.ecMenu) {
     const ids = view.ecMenu === 'slates' ? EXTRA_TARGETS.slates : EXTRA_TARGETS.kinds;
@@ -196,6 +200,24 @@ function buildCard(w, me, view) {
   return list;
 }
 
+// Many towers of mine of one type: what makes sense for all of them at once. The rest is for one tower.
+export const ONE_ONLY = 'Keep, Combine, Swap and Teleport are for one tower at a time: select just that one.';
+function groupCard(w, me, all, put, list) {
+  const f = w.fields[me], p = w.players[me], d = all[0].def, n = all.length;
+  if (d.rock) {
+    const q = plan(all, { why: (t) => f.whyNotRemove(t) });
+    put(0, { id: 'remove', glyph: 'remove', title: `Remove ${q.go.length || n} rock${(q.go.length || n) === 1 ? '' : 's'}`, count: `×${q.able || n}`, lines: ['Takes the rocks away, for free.'], why: q.why,
+      ops: q.go.map(t => ({ type: 'removeRock', tower: t.id })), order: { key: 'remove', verb: 'Removed', of: q.able } });
+  }
+  if (d.upgradesTo) {
+    const to = towerDef(d.upgradesTo), q = plan(all, { why: (t) => f.whyNotUpgrade(t), price: () => ({ gold: to.upgradeCost }), pool: { gold: p.gold } });
+    put(0, { id: 'upgrade', def: to, glyph: 'upgrade', title: `Upgrade to ${to.name}`, cost: to.upgradeCost, count: `×${q.able || n}`, why: q.why,
+      lines: [`Takes ${to.upgradeTime}s; the kills stay.`, ...towerLines(to), ...priceLines(q, { gold: to.upgradeCost })],
+      ops: q.go.map(t => ({ type: 'upgrade', tower: t.id })), order: { key: 'up:' + to.id, verb: 'Upgraded', of: q.able, short: q.short, follow: true } }, upgradeKey(to));
+  }
+  put(8, { id: 'oneOnly', glyph: 'info', title: 'One tower at a time', lines: [ONE_ONLY], local: 'none' });
+  return list;
+}
 function towerCard(w, me, t, put, cancel, list) {
   const f = w.fields[me], p = w.players[me], d = t.def;
   if (d.class === 'random') {

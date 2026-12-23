@@ -46,15 +46,15 @@
 // Joining: HELLO { v, data, name, nonce, token | rejoin } -> WELCOME { you, token, phase, proof } or ERROR { fatal,
 // message, proof }; a player with a rejoin token first sends { rejoin: true } without it and gets PROOF { proof }, then
 // sends the token. Every proof is the host's signature for that nonce (src/net/auth.js).
-import { TOWERS } from '../data/towers.js?v=81e39cbc57a8';
-import { LTW_UNITS, LTW_SHOPS, LTW_TECH_ORDER, LTW_RULES } from '../data/ltw.js?v=81e39cbc57a8';
-import { MAP_SIG, MAP_IDS, isMapId } from '../maps.js?v=81e39cbc57a8';
-import { defKey } from '../defs.js?v=81e39cbc57a8';
-import { GEMTD_TOWER_DEFS, GEMTD_CREEP_DEFS, GEMTD_BOSS_DEFS, GEMTD_ROCK_DEF, GEMTD_RANDOM_GEM_DEF, GEMTD_MINER_DEF } from '../data/gemtd_defs.js?v=81e39cbc57a8';
-import { GEMTD_RULES, GEMTD_ABILITIES } from '../data/gemtd.js?v=81e39cbc57a8';
-import { TTW_TOWER_DEFS, TTW_BLOCK_DEF, TTW_CREEP_DEFS, TTW_READY_RACES, TTW_ASSUMED } from '../data/ttw_defs.js?v=81e39cbc57a8';
-import { TTW_RULES, TTW_START, TTW_SHRINES, TTW_CONSTANTS, TTW_DAMAGE, TTW_MAP, TTW_AREAS, TTW_RECTS, TTW_ROUTES, TTW_SPAWNS, TTW_LINKS, TTW_TERRAIN } from '../data/ttw.js?v=81e39cbc57a8';
-import { TTW_RACES, TTW_RACE_UNITS, TTW_RESEARCHES, TTW_ABILITIES } from '../data/ttw_races.js?v=81e39cbc57a8';
+import { TOWERS } from '../data/towers.js?v=699a447cb7ee';
+import { LTW_UNITS, LTW_SHOPS, LTW_TECH_ORDER, LTW_RULES } from '../data/ltw.js?v=699a447cb7ee';
+import { MAP_SIG, MAP_IDS, isMapId } from '../maps.js?v=699a447cb7ee';
+import { defKey } from '../defs.js?v=699a447cb7ee';
+import { GEMTD_TOWER_DEFS, GEMTD_CREEP_DEFS, GEMTD_BOSS_DEFS, GEMTD_ROCK_DEF, GEMTD_RANDOM_GEM_DEF, GEMTD_MINER_DEF } from '../data/gemtd_defs.js?v=699a447cb7ee';
+import { GEMTD_RULES, GEMTD_ABILITIES } from '../data/gemtd.js?v=699a447cb7ee';
+import { TTW_TOWER_DEFS, TTW_BLOCK_DEF, TTW_CREEP_DEFS, TTW_READY_RACES, TTW_ASSUMED } from '../data/ttw_defs.js?v=699a447cb7ee';
+import { TTW_RULES, TTW_START, TTW_SHRINES, TTW_CONSTANTS, TTW_DAMAGE, TTW_MAP, TTW_AREAS, TTW_RECTS, TTW_ROUTES, TTW_SPAWNS, TTW_LINKS, TTW_TERRAIN } from '../data/ttw.js?v=699a447cb7ee';
+import { TTW_RACES, TTW_RACE_UNITS, TTW_RESEARCHES, TTW_ABILITIES } from '../data/ttw_races.js?v=699a447cb7ee';
 
 export const PROTO = 9;
 export const C = { HELLO: 1, LOBBY: 2, CMD: 3, WATCH: 4, PING: 5, RESYNC: 6, LEAVE: 7 };                  // client -> host

@@ -19,15 +19,15 @@
 // Tropical Tower Wars' own rules (options.rules 'ttw'): the world is a TtwWorld (src/net/ttw.js), a TtwMatch whose lanes are
 // the two halves by team (world.laneIds; world.home: my team's), so every loop over lanes goes by laneIds, and "my lane" is
 // this.home. The towers' tech variants are worked out here from the streamed researches (settleTtw).
-import { Lane } from '../lane.js?v=81e39cbc57a8';
-import { isMapId, layoutFor, layoutById } from '../maps.js?v=81e39cbc57a8';
-import { LTW_UNITS, LTW_SHOPS, LTW_RULES, LTW_ARCADE } from '../data/ltw.js?v=81e39cbc57a8';
-import { TILE } from '../field.js?v=81e39cbc57a8';
-import { Match, TPS, PREP_TIME, PREP_MAX } from '../match.js?v=81e39cbc57a8';
-import * as P from './protocol.js?v=81e39cbc57a8';
-import { NET_TICKS, OTHER_TICKS } from './config.js?v=81e39cbc57a8';
-import { TtwWorld, readTtwBlock, readTtwTower, applyTtwTower, mirrorTtwField, settleTtw, unpackTtwEvent } from './ttw.js?v=81e39cbc57a8';
-import { GemWorld, readGemBlock, readGemTower, applyGemTower, resolveGemRefs, mirrorGemField } from './gem.js?v=81e39cbc57a8';
+import { Lane } from '../lane.js?v=699a447cb7ee';
+import { isMapId, layoutFor, layoutById } from '../maps.js?v=699a447cb7ee';
+import { LTW_UNITS, LTW_SHOPS, LTW_RULES, LTW_ARCADE } from '../data/ltw.js?v=699a447cb7ee';
+import { TILE } from '../field.js?v=699a447cb7ee';
+import { Match, TPS, PREP_TIME, PREP_MAX } from '../match.js?v=699a447cb7ee';
+import * as P from './protocol.js?v=699a447cb7ee';
+import { NET_TICKS, OTHER_TICKS } from './config.js?v=699a447cb7ee';
+import { TtwWorld, readTtwBlock, readTtwTower, applyTtwTower, mirrorTtwField, settleTtw, unpackTtwEvent } from './ttw.js?v=699a447cb7ee';
+import { GemWorld, readGemBlock, readGemTower, applyGemTower, resolveGemRefs, mirrorGemField } from './gem.js?v=699a447cb7ee';
 
 const { F, LB, CM, CF, EV } = P;
 const FAR = 1e9;                          // "until further notice" for slowUntil and stunUntil

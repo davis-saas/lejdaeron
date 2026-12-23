@@ -13,10 +13,10 @@
 //   p.techs { R016: 1 }               research levels; p.have: the research levels plus the player's finished units by
 //                                     type ({ h03L: 1 }), what towerDef() reads (an upgrading tower counts as the type it
 //                                     upgrades from, as WC3 does until the upgrade is done)
-import { TTW_RULES, TTW_CONSTANTS, TTW_MAP, TTW_START } from '../data/ttw.js?v=81e39cbc57a8';
-import { TTW_RACE_UNITS } from '../data/ttw_races.js?v=81e39cbc57a8';
-import { TTW_READY_RACES, raceOf, towerDef, researchBonus } from '../data/ttw_defs.js?v=81e39cbc57a8';
-import * as X from '../field_mods.js?v=81e39cbc57a8';
+import { TTW_RULES, TTW_CONSTANTS, TTW_MAP, TTW_START } from '../data/ttw.js?v=699a447cb7ee';
+import { TTW_RACE_UNITS } from '../data/ttw_races.js?v=699a447cb7ee';
+import { TTW_READY_RACES, raceOf, towerDef, researchBonus } from '../data/ttw_defs.js?v=699a447cb7ee';
+import * as X from '../field_mods.js?v=699a447cb7ee';
 
 const P = TTW_RULES.pick;
 const fail = (why) => ({ ok: false, why });

@@ -17,16 +17,16 @@
 // north, 2 south), each drawn north up (the half's local y grows north; src/client/ttw.js flips what it hands over), no
 // tech areas, a name plate per player area, and the fogged half (the enemy's, while no Reveal or -fs lifts it) dimmed
 // with nothing of it drawn.
-import { P, sx, sy } from '../render.js?v=81e39cbc57a8';
-import { TTW_TERRAIN } from '../data/ttw.js?v=81e39cbc57a8';
-import { TTW_RACE_UNITS, TTW_RACES } from '../data/ttw_races.js?v=81e39cbc57a8';
-import { TTW_TOWER_DEFS, TTW_BLOCK_DEF } from '../data/ttw_defs.js?v=81e39cbc57a8';
-import { TOWERS } from '../data/towers.js?v=81e39cbc57a8';
-import { halfGeometry } from '../ttw/field.js?v=81e39cbc57a8';
-import { TILE } from '../level.js?v=81e39cbc57a8';
-import { EXPOSE } from '../ttw/vault.js?v=81e39cbc57a8';
-import { WorldRenderer, worldPlan } from './world.js?v=81e39cbc57a8';
-import { TTW_HEX as PLAYER_HEX, TTW_TEXT } from './common.js?v=81e39cbc57a8';
+import { P, sx, sy } from '../render.js?v=699a447cb7ee';
+import { TTW_TERRAIN } from '../data/ttw.js?v=699a447cb7ee';
+import { TTW_RACE_UNITS, TTW_RACES } from '../data/ttw_races.js?v=699a447cb7ee';
+import { TTW_TOWER_DEFS, TTW_BLOCK_DEF } from '../data/ttw_defs.js?v=699a447cb7ee';
+import { TOWERS } from '../data/towers.js?v=699a447cb7ee';
+import { halfGeometry } from '../ttw/field.js?v=699a447cb7ee';
+import { TILE } from '../level.js?v=699a447cb7ee';
+import { EXPOSE } from '../ttw/vault.js?v=699a447cb7ee';
+import { WorldRenderer, worldPlan } from './world.js?v=699a447cb7ee';
+import { TTW_HEX as PLAYER_HEX, TTW_TEXT } from './common.js?v=699a447cb7ee';
 
 const T = TTW_TERRAIN, WT = 128;
 export const artOf = (id) => 'ttw:' + id;

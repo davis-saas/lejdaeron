@@ -8,16 +8,20 @@
 //       lines: [text], def (the icon: a tower or creep def), race (a race's pick), glyph, badge, cost, lumber, why, poor,
 //       off, on, op (the session command) | local ('place', 'pickScreen', 'keep', 'move', 'cancel') }
 //   view: { tab: TTW_TABS id, sel: { o: tower } | null (the match's own tower object), placing: def | MOVE | null, keep }
-//     (a teammate's tower whose owner shares control with you shows the owner's buttons, op.as: the owner)
+//     (a teammate's tower whose owner shares control with you shows the owner's buttons, op.as: the owner);
+//     group: [my towers of the selection's active type, the lead first] for many selected (src/client/group.js), asked:
+//     'sell' while their Sell waits for its second click. Such a card's cells have count and, for an order to all of
+//     them, ops: [session commands] with order: { key, verb, of, short, follow } (LtwMode.groupOrder)
 //   ttwTabs(m), boardModel(m, slot), titleLine(m), nextRoundIn(m), modeLine(m, slot)
 // The cells take the map's places: a button the map gives a hotkey sits on that key's cell (WC3's grid hotkeys are
 // the buttons' places), the rest fill the free cells in the map's order.
-import { TTW_RULES, TTW_SHRINES, TTW_MAP, TTW_ARMOR_NAMES } from '../data/ttw.js?v=81e39cbc57a8';
-import { TTW_RACE_UNITS, TTW_RACES, TTW_RESEARCHES, TTW_ABILITIES, TTW_SHOP_HOTKEYS } from '../data/ttw_races.js?v=81e39cbc57a8';
-import { TTW_READY_RACES, towerDef, creepDef, raceOf, researchCost } from '../data/ttw_defs.js?v=81e39cbc57a8';
-import { whyNotUpgrade, whyNotRequired, countOf, onShrine, swapOffer } from '../ttw/races.js?v=81e39cbc57a8';
-import { VAULT, EXPOSE } from '../ttw/vault.js?v=81e39cbc57a8';
-import { TPS } from '../match_base.js?v=81e39cbc57a8';
+import { TTW_RULES, TTW_SHRINES, TTW_MAP, TTW_ARMOR_NAMES } from '../data/ttw.js?v=699a447cb7ee';
+import { TTW_RACE_UNITS, TTW_RACES, TTW_RESEARCHES, TTW_ABILITIES, TTW_SHOP_HOTKEYS } from '../data/ttw_races.js?v=699a447cb7ee';
+import { TTW_READY_RACES, towerDef, creepDef, raceOf, researchCost } from '../data/ttw_defs.js?v=699a447cb7ee';
+import { whyNotUpgrade, whyNotRequired, countOf, onShrine, swapOffer } from '../ttw/races.js?v=699a447cb7ee';
+import { VAULT, EXPOSE } from '../ttw/vault.js?v=699a447cb7ee';
+import { TPS } from '../match_base.js?v=699a447cb7ee';
+import { plan, priceLines, towersText } from './group.js?v=699a447cb7ee';
 
 const R = TTW_RULES, P = R.pick;
 export const CARD_KEYS = ['Q', 'W', 'E', 'R', 'A', 'S', 'D', 'F', 'Z', 'X', 'C', 'V'];
@@ -64,7 +68,7 @@ function grid(list) {
     out[i] = c; c.at = i;
   }
   for (const c of out) if (c && c.mapKey && !used.has(c.mapKey)) { c.key = c.mapKey; used.add(c.key); }
-  out.forEach((c, i) => { if (c && !c.key) { c.key = c.id === 'cancel' ? 'Esc' : used.has(CARD_KEYS[i]) ? '' : CARD_KEYS[i]; used.add(c.key); } });
+  out.forEach((c, i) => { if (c && !c.key) { c.key = c.id === 'cancel' ? 'Esc' : c.id === 'cancelAll' ? '' : used.has(CARD_KEYS[i]) ? '' : CARD_KEYS[i]; used.add(c.key); } });
   for (const c of out) if (c) { delete c.mapKey; delete c.at; }
   return out;
 }
@@ -154,6 +158,7 @@ export function ttwCard(m, slot, view) {
     return grid(list);
   }
   if (over) return grid(list);
+  if (view.group && view.group.length) return grid(groupCells(m, slot, view.group, view.asked));
   const t = view.sel && view.sel.o && view.sel.o.def && !view.sel.o.removed && commands(m, slot, view.sel.o) ? view.sel.o : null;
   if (t) {
     const cells = towerCells(m, t.owner, t), o = m.players[t.owner];
@@ -254,6 +259,41 @@ function towerCells(m, slot, t) {
     list.push(cell({ id: 'sell', mapKey: abilityKey(SELL), title: 'Sell', glyph: 'sell', lines: [`${Math.floor(t.sellValue)} gold after the sell time of its area.`],
       why: null, op: { type: 'sell', tower: t.id } }));
   }
+  return list;
+}
+// Many towers of mine of one type: its upgrades for as many as gold, lumber, food and the build limit allow, Sell (asks
+// first), Cancel for those under way. The building's researches stay one order each, however many buildings there are.
+function groupCells(m, slot, all, asked) {
+  const p = m.players[slot], list = [], race = p.race ? raceOf(p.race) : null, d0 = all[0].def, onSale = new Set(p.sales.map(s => s.tower));
+  const idle = all.filter(t => !(t.building > 0) && !onSale.has(t)), busy = all.filter(t => t.building > 0 || onSale.has(t)), n = idle.length;
+  const sell = (armed) => cell({ id: 'sell', ask: 'sell', mapKey: abilityKey(SELL), title: `Sell ${towersText(n)}${armed ? '?' : ''}`, glyph: 'sell', count: `×${n}`, armed,
+    lines: [`${idle.reduce((s, t) => s + Math.floor(t.sellValue), 0)} gold in all, after the sell time of each one's area.`, armed ? 'Press again to sell.' : 'Asks again first.'],
+    why: null, ...(armed ? { ops: idle.map(t => ({ type: 'sell', tower: t.id })), order: { key: 'sell:' + d0.id, verb: 'Sold' } } : { local: 'ask' }) });
+  if (asked === 'sell' && n) {
+    list.push(sell(true), { id: 'cancel', at: CANCEL_AT, glyph: 'cancel', title: 'Cancel', lines: [`Keep the ${towersText(n)}.`], local: 'keepAll' });
+    return list;
+  }
+  if (n && race && !d0.block) {
+    const food = m.foodCap(slot) - m.foodUsed(slot);
+    for (const unit of d0.upgrades || []) {
+      if (!race.units.includes(unit)) continue;
+      const d = towerDef(unit, p.have);
+      if (!d) continue;
+      const each = { gold: d.cost, lumber: d.lumber || 0, food: Math.max(0, (d.food || 0) - (d0.food || 0)), limit: d.buildLimit ? 1 : 0 };
+      const why = whyNotUpgrade(m, slot, idle[0], unit);   // (towers of one type that are not busy: one answer for all)
+      const q = plan(idle, { why: () => why, price: () => each, pool: { gold: p.gold, lumber: p.lumber, food, limit: d.buildLimit ? d.buildLimit - countOf(m, slot, unit) : undefined } });
+      list.push(cell({ id: 'up:' + unit, mapKey: unitKey(unit), title: `Upgrade to ${d.name}`, def: d, cost: d.cost, lumber: d.lumber || 0, count: `×${q.able || n}`,
+        lines: [...unitLines(d), ...priceLines(q, each)], why: q.why, ops: q.go.map(t => ({ type: 'upgrade', tower: t.id, unit })),
+        order: { key: 'up:' + unit, verb: 'Upgraded', of: q.able, short: q.short, follow: true } }));
+    }
+    for (const id of race.researches) if (TTW_RESEARCHES[id].researchedAt.includes(d0.id)) list.push(researchCell(m, slot, id));
+  }
+  if (busy.length) {   // (no key, as one tower's Cancel has none: a slip must not undo them all)
+    const what = busy.every(t => onSale.has(t)) ? 'sale' : busy.every(t => t.building > 0 && t.fromId) ? 'upgrade' : busy.every(t => t.building > 0 && !t.fromId) ? 'construction' : '';
+    list.push({ id: 'cancelAll', at: CANCEL_AT, glyph: 'cancel', title: what ? `Cancel ${count(busy.length, what)}` : `Cancel ${busy.length} orders`, count: `×${busy.length}`,
+      lines: [what === 'sale' ? 'They stay.' : 'What the map gives back of their cost.'], ops: busy.map(t => ({ type: 'cancel', tower: t.id })), order: { key: 'cancel:' + d0.id, verb: 'Cancelled' } });
+  }
+  if (n && d0.sellable) list.push(sell(false));
   return list;
 }
 // A tower def's lines for a tooltip.

@@ -5,17 +5,18 @@
 // docs/SPEC-client.md lists, so it works the same on a live Match and on an online replica.
 // The build phase (docs/SPEC-ltw.md): a timer window counts down to the shrines opening, the Send and Arcade buttons say
 // why they wait, and every clock the console shows is the map's (match time minus the build phase).
-import { UI, ARMOR_NAME, ATK_NAME, kindName, specials, mapNote, placeTip, cardTipRect, keepLine } from '../ui.js?v=81e39cbc57a8';
-import { TOWERS, BUILD_ROOTS } from '../data/towers.js?v=81e39cbc57a8';
-import { LTW_UNITS, LTW_SHOPS, LTW_TECH, LTW_TECH_ORDER, LTW_TOWER_STATS, LTW_CHAT, LTW_CREEP_FIX, LTW_MESSAGES, LTW_RULES } from '../data/ltw.js?v=81e39cbc57a8';
-import { unitSpeed, missingTech, requiresText, techName, LANE_ROWS } from '../lane.js?v=81e39cbc57a8';
-import { TPS, prepWhy } from '../match.js?v=81e39cbc57a8';
-import { P, sx, sy } from '../render.js?v=81e39cbc57a8';
-import { laneDY, PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, clock, short, signed, botNamed } from './common.js?v=81e39cbc57a8';
-import { tipButton, heldClick, clickWord, phone } from './touch.js?v=81e39cbc57a8';
-import { src } from '../assets.js?v=81e39cbc57a8';
-import { pixelRatio } from '../device.js?v=81e39cbc57a8';
-import { artKey } from '../defs.js?v=81e39cbc57a8';
+import { UI, ARMOR_NAME, ATK_NAME, kindName, specials, mapNote, placeTip, cardTipRect, keepLine } from '../ui.js?v=699a447cb7ee';
+import { TOWERS, BUILD_ROOTS } from '../data/towers.js?v=699a447cb7ee';
+import { LTW_UNITS, LTW_SHOPS, LTW_TECH, LTW_TECH_ORDER, LTW_TOWER_STATS, LTW_CHAT, LTW_CREEP_FIX, LTW_MESSAGES, LTW_RULES } from '../data/ltw.js?v=699a447cb7ee';
+import { unitSpeed, missingTech, requiresText, techName, LANE_ROWS } from '../lane.js?v=699a447cb7ee';
+import { TPS, prepWhy } from '../match.js?v=699a447cb7ee';
+import { P, sx, sy } from '../render.js?v=699a447cb7ee';
+import { laneDY, PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, clock, short, signed, botNamed } from './common.js?v=699a447cb7ee';
+import { tipButton, heldClick, clickWord, phone } from './touch.js?v=699a447cb7ee';
+import { src } from '../assets.js?v=699a447cb7ee';
+import { pixelRatio } from '../device.js?v=699a447cb7ee';
+import { artKey } from '../defs.js?v=699a447cb7ee';
+import { activeOf, plan, priceLines, towersText } from './group.js?v=699a447cb7ee';
 
 const $ = (id) => document.getElementById(id);
 export const GRID_KEYS = ['Q', 'W', 'E', 'R', 'A', 'S', 'D', 'F', 'Z', 'X', 'C', 'V'];
@@ -36,6 +37,7 @@ const ELEMENTS = [...new Set(LTW_TECH_ORDER.map(id => LTW_TECH[id].element))];
 const TECH_CELL = Object.fromEntries(ELEMENTS.flatMap(el => LTW_TECH_ORDER.filter(id => LTW_TECH[id].element === el)
   .sort((a, b) => LTW_TECH[a].tier - LTW_TECH[b].tier).map((id, row) => [id, row * ELEMENTS.length + ELEMENTS.indexOf(el)])));
 const LUMBER_SENDS = Object.values(LTW_UNITS).filter(u => u.sold && u.lumber > 0).sort((a, b) => a.lumber - b.lumber);
+const SOLD_LINE = /^You recieved .* for selling a /;   // (LTW_MESSAGES.sold, spelled as the map spells it)
 const INCOME_LINE = /^(\d+)\)\s+(-?\d+)$/;
 // The map's life-steal lines, split where the template puts the player's name.
 function template(t, key) {
@@ -56,7 +58,7 @@ export class LtwHud extends UI {
     this.mode = mode; this.me = mode.me;
     this.tab = 0; this.shopData = null; this.shopT = -1; this.techData = null; this.arcadeData = null; this.tip = -1; this.cmdT = 0;
     this.mmBase = null; this.mmKey = ''; this.mmT = 0;
-    this.confirm = null;                 // { key, name }: a Destroy waiting for its second click
+    this.confirm = null;                 // { key, name, kind }: a Destroy (or a group's Sell) waiting for its second click
     this.steals = [];                    // life-steal lines waiting for their 'stolen' event (it says whose name it is)
     this.income = { at: null, until: -1, lines: {} };   // the map's income list, shown as one panel
     this.unitIcons = new Map();
@@ -140,6 +142,7 @@ export class LtwHud extends UI {
       return list;
     }
     const sel = view.sel && view.sel.o, mine = !!sel && view.sel.slot === this.me && p.alive && !p.left;
+    if (mine && view.sel.group) return this.groupCommands(view.sel, p, lane, list);
     const target = mine && (sel.def.upgrades || sel.def.tech) ? sel.id : null;
     if (this.confirm && this.confirm.key !== target) this.confirm = null;
     if (this.confirm) {   // the second click of Destroy
@@ -208,6 +211,29 @@ export class LtwHud extends UI {
     });
     return list;
   }
+  // Many towers of mine: the active type's upgrades (as many as the gold pays for), Sell and Destroy for all of them,
+  // each asking first. (src/client/group.js; what a cell runs is worked out when it is pressed: the card is made again.)
+  groupCommands(sel, p, lane, list) {
+    const all = activeOf(sel), here = all.filter(t => t.sellAt === undefined), n = here.length, asked = this.asked(sel), them = n === 1 ? 'it' : 'them';
+    if (!n) return list;
+    if (!asked) sel.o.def.upgrades.forEach((id, i) => {
+      const def = TOWERS[id], q = plan(all, { why: (t) => lane.whyNotUpgrade(t, id), price: () => ({ gold: def.cost }), pool: { gold: p.gold } });
+      const req = missingTech(p, id)[0], poor = q.why === 'Not enough gold.';
+      list[i] = { sig: 'gu:' + id + (req ? '/' + req : ''), def, req, key: GRID_KEYS[i], cost: def.cost, count: req ? '' : `×${q.able || n}`, poor, off: !!q.why && !poor, why: q.why,
+        title: 'Upgrade to ' + def.name, upgrade: true, more: priceLines(q, { gold: def.cost }),
+        run: () => this.act.order({ key: 'up:' + id, verb: 'Upgraded', ops: q.go.map(t => ({ type: 'upgrade', tower: t.id, id })), of: q.able, short: q.short, follow: true }) };
+    });
+    if (asked !== 'destroy') list[SELL_AT] = { ...this.askCell('sell', n, here.reduce((s, t) => s + lane.sellValue(t), 0), asked), run: () => {
+      if (!asked) return this.ask(sel, 'sell');
+      this.confirm = null;
+      this.act.order({ key: 'sell:' + sel.o.def.id, verb: 'Sold', ops: here.map(t => ({ type: 'sell', tower: t.id })) });
+    } };
+    if (asked !== 'sell') list[DESTROY_AT] = { sig: `g:destroy:${!!asked}`, ask: 'destroy', glyph: 'destroy', key: GRID_KEYS[DESTROY_AT], armed: !!asked, count: `×${n}`, title: `Destroy ${towersText(n)}${asked ? '?' : ''}`,
+      lines: asked ? [`${clickWord()} again to destroy ${them}, with no refund.`] : [`Destroys ${them} at once, with no refund (the chat command -destroy).`, 'Asks again first.'],
+      run: () => { if (!asked) return this.ask(sel, 'destroy'); this.confirm = null; this.act.destroy(here); } };
+    if (asked) list[CANCEL_AT] = this.keepCell(n);
+    return list;
+  }
   renderCommands(view) {
     this.cmds = this.commandsFor(view);
     const root = $('ltw-commands'), buttons = root.children, wide = this.cmds.length > 12;
@@ -224,6 +250,7 @@ export class LtwHud extends UI {
           b.appendChild(c.unit ? this.unitIcon(c.unit) : c.tech ? this.techIcon(c.tech.id) : c.def ? this.icon(c.def) : this.glyph(c.glyph));
           if (c.key) b.insertAdjacentHTML('beforeend', `<span class="hk">${c.key === 'Esc' ? '' : c.key}</span>`);
           if (c.cost) b.insertAdjacentHTML('beforeend', `<span class="cost">${short(c.cost)}</span>`);
+          if (c.count !== undefined) b.insertAdjacentHTML('beforeend', '<span class="cnt"></span>');
           if (c.unit) b.insertAdjacentHTML('beforeend', `<span class="inc ${c.s.income < 0 ? 'neg' : ''}">${c.s.income ? signed(c.s.income) : ''}</span>`
             + (c.s.lumber ? `<span class="lum"><i class="ico ico-lumber"></i>${c.s.lumber}</span>` : '')
             + (c.s.copies === 1 ? '<span class="one">×1</span>' : '') + '<span class="stk"></span><i class="rs"></i><i class="sweep"></i><b class="lock"></b>');
@@ -243,6 +270,7 @@ export class LtwHud extends UI {
       b.classList.toggle('off', !!c.off);
       b.classList.toggle('owned', !!c.owned);
       b.classList.toggle('armed', !!c.armed);
+      if (c.count !== undefined) setText(b.querySelector('.cnt'), c.count);
       b.classList.toggle('active', !!(view.placing && c.def === view.placing) || !!c.on);
       if (c.unit && c.s.lumber) b.classList.toggle('poor-lumber', this.mode.world.players[this.me].lumber < c.s.lumber);
       if (c.unit || c.arcade === 'lumber') {
@@ -349,7 +377,7 @@ export class LtwHud extends UI {
       if (c.cost !== undefined) html += `<div class="t-cost ${p.gold < c.cost ? 'poor' : ''}"><i class="ico ico-gold"></i>${c.cost === 0 ? 'Free' : c.cost}</div>`;
       const sel = this.act.view().sel;
       const lines = c.def ? this.towerLines(c.def, c.upgrade && sel ? sel.o.def : null) : (c.lines || []);
-      html += lines.map(l => `<div class="t-line">${l}</div>`).join('');
+      html += [...lines, ...(c.more || [])].map(l => `<div class="t-line">${l}</div>`).join('');
       const note = c.def ? mapNote(c.def) : '';
       if (note) html += `<div class="t-note">${esc(note)}</div>`;
       if (c.why) html += `<div class="t-why">${esc(c.why)}</div>`;
@@ -466,6 +494,11 @@ export class LtwHud extends UI {
   // ---------------------------------------------------------------- info panel + portrait
   renderInfo(view) {
     const w = this.mode.world, sel = view.sel && view.sel.o;
+    if (view.sel && view.sel.group) {
+      const all = activeOf(view.sel), lane = w.lanes[view.sel.slot], d = sel.def, sum = (f) => all.reduce((n, t) => n + f(t), 0);
+      const hits = new Set(lane.creeps.map(c => c.attacking)), hit = sum(t => (hits.has(t) ? 1 : 0)), busy = sum(t => (t.building > 0 ? 1 : 0));
+      return this.renderGroup(view.sel, [['Kills', sum(t => t.kills ?? 0)], ['Sell value', sum(t => lane.sellValue(t))], ['Range', d.range], ['Being built', busy || '–'], ['Under attack', hit || '–']]);
+    }
     let html, key;
     if (sel && sel.def.upgrades) {
       const d = sel.def, lo = d.dmgBase + d.dice, hi = d.dmgBase + d.dice * d.sides, owner = w.players[sel.owner], st = LTW_TOWER_STATS[d.id];
@@ -644,6 +677,7 @@ export class LtwHud extends UI {
         if (/^Your income is/.test(text)) this.message(esc(text), '#8f866f', 'quiet');
         else if (text === LTW_CHAT.help.message) this.help(life);
         else if (/^\d+$/.test(text)) this.message(this.creepFixWarning(text, e.t ?? (e.tick !== undefined ? e.tick / TPS : w.time)), '#ffd84a');
+        else if (SOLD_LINE.test(text)) this.repeat(esc(text), '#ffd84a');   // a group's sale says it once, ×8
         else if (/has won the game/.test(text)) this.message(esc(text), '#ffe08a');
         else if (STOLEN_FROM_YOU.test(text)) this.stealLine(text, STOLEN_FROM_YOU, 'owner', '#ff7a6a');
         else if (YOU_STOLE.test(text)) this.stealLine(text, YOU_STOLE, 'victim', '#9dff7a');
@@ -770,16 +804,16 @@ export class LtwHud extends UI {
     this.repeat(html, reason === 'destroy' ? '#ffb08a' : '#ff7a6a');
   }
   // One of the client's own lines: the same line again within a few seconds counts up (×3) instead of filling the
-  // messages (the map's own messages are shown one by one, as in the map).
-  repeat(html, color) {
+  // messages (the map's own messages are shown one by one, as in the map, but for the ones many towers sold together give).
+  repeat(html, color, cls = '') {
     const now = performance.now(), last = this.lastLine;
     if (last && last.html === html && last.el.isConnected && now - last.at < 4000) {
       last.n++; last.at = now;
       last.el.innerHTML = `${html} <b class="times">×${last.n}</b>`;
-      this.fadeLater(last.el, 8000);
+      this.fadeLater(last.el, cls === 'quiet' ? 4000 : 8000);
       return;
     }
-    this.lastLine = { html, n: 1, at: now, el: this.message(html, color) };
+    this.lastLine = { html, n: 1, at: now, el: this.message(html, color, cls) };
   }
 
   // ---------------------------------------------------------------- per frame

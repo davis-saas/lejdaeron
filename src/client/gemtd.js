@@ -12,20 +12,21 @@
 //     field.
 // When every field is done (finished, lost or left) the final ranking shows; a player who lost or finished first sees
 // their result and may watch the others.
-import { createLocalSession } from '../session_local.js?v=81e39cbc57a8';
-import { GEMTD_RULES, GEMTD_FIELDS, GEMTD_TOWERS } from '../data/gemtd.js?v=81e39cbc57a8';
-import { GEMTD_RANDOM_GEM_DEF } from '../data/gemtd_defs.js?v=81e39cbc57a8';
-import { gemText, towerDef } from '../gemtd/field.js?v=81e39cbc57a8';
-import { COLLECT_RECIPE } from '../gemtd/specials.js?v=81e39cbc57a8';
-import { P } from '../render.js?v=81e39cbc57a8';
-import { LtwMode } from './ltw.js?v=81e39cbc57a8';
-import { GemRenderer } from './gemtd_art.js?v=81e39cbc57a8';
-import { GemHud } from './gemtd_hud.js?v=81e39cbc57a8';
-import { whyNotPlaceNow, RECIPES, EXTRA_CHANCE_QUALITY, EXTRA_INFO, MAP_KEYS, qualityNumeral, boardTime, boardPct } from './gemtd_card.js?v=81e39cbc57a8';
-import { MAP } from './maps.js?v=81e39cbc57a8';
-import { lastInput, clickWord } from './touch.js?v=81e39cbc57a8';
-import { screen, hideScreen, slotsFor } from './screens.js?v=81e39cbc57a8';
-import { PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, ordinal, short, botNamed, clock } from './common.js?v=81e39cbc57a8';
+import { createLocalSession } from '../session_local.js?v=699a447cb7ee';
+import { GEMTD_RULES, GEMTD_FIELDS, GEMTD_TOWERS } from '../data/gemtd.js?v=699a447cb7ee';
+import { GEMTD_RANDOM_GEM_DEF } from '../data/gemtd_defs.js?v=699a447cb7ee';
+import { gemText, towerDef } from '../gemtd/field.js?v=699a447cb7ee';
+import { COLLECT_RECIPE } from '../gemtd/specials.js?v=699a447cb7ee';
+import { P } from '../render.js?v=699a447cb7ee';
+import { LtwMode } from './ltw.js?v=699a447cb7ee';
+import { replaced } from './group.js?v=699a447cb7ee';
+import { GemRenderer } from './gemtd_art.js?v=699a447cb7ee';
+import { GemHud } from './gemtd_hud.js?v=699a447cb7ee';
+import { whyNotPlaceNow, RECIPES, EXTRA_CHANCE_QUALITY, EXTRA_INFO, MAP_KEYS, qualityNumeral, boardTime, boardPct } from './gemtd_card.js?v=699a447cb7ee';
+import { MAP } from './maps.js?v=699a447cb7ee';
+import { lastInput, clickWord } from './touch.js?v=699a447cb7ee';
+import { screen, hideScreen, slotsFor } from './screens.js?v=699a447cb7ee';
+import { PLAYER_HEX, PLAYER_TEXT, DIFF_NAME, esc, ordinal, short, botNamed, clock } from './common.js?v=699a447cb7ee';
 
 const R = GEMTD_RULES;
 const $ = (id) => document.getElementById(id);
@@ -36,9 +37,10 @@ const ZOOM_DEFAULT = 1650, ZOOM_HOME = 36;
 const KEY = (k) => `<b>${k}</b>`;
 
 const gemKeys = (online) => `<ul class="ov-keys">
-  <li class="touch-keys">On a touch screen: tap <b>Place Random Gem</b>, then a spot of your field, then the same spot again. Drag to move the view, pinch to zoom, hold a button or a unit for its details.</li>
+  <li class="touch-keys">On a touch screen: tap <b>Place Random Gem</b>, then a spot of your field, then the same spot again. Tap one of your towers twice to select all of its kind in view. Drag to move the view, pinch to zoom, hold a button or a unit for its details.</li>
   <li class="mouse-keys">${KEY(MAP_KEYS.place)} places Random Gems: click a spot of your field for each of the round's ${R.gemsPerRound}. <b>Esc</b> or a right click stops.</li>
   <li>Once the round's last gem is up, select one of them: its buttons keep it (${KEY(MAP_KEYS.keep)}), downgrade it (${KEY(MAP_KEYS.downgrade)}), combine copies (${Object.keys(R.combine.counts).map(n => '×' + n).join(', ')}: ${KEY(MAP_KEYS.x2)}, ${KEY(MAP_KEYS.x3)}) or make the special the round's gems complete (${KEY(MAP_KEYS.special)}). The others become rocks; <b>Remove</b> (${KEY(MAP_KEYS.remove)}) takes a rock away for free. ${KEY(MAP_KEYS.swap)} swaps two towers or rocks.</li>
+  <li class="mouse-keys">Hold the <b>left button</b> and drag a box to select many at once, or double-click one for all of its kind in view. <b>Shift</b> adds more or takes one out. <b>Remove</b> then clears every rock of them, an upgrade goes to every special of the lit type; <b>Tab</b> lights the next type.</li>
   <li>Leave the creeps a way through the ${GEMTD_FIELDS[0].checkpoints.length} checkpoints: a creep with no way is moved to its next checkpoint (<b>Block detected</b>). A leak from level ${R.leak.safeBelowLevel} on loses the game.</li>
   <li>The <b>Mine</b> tab researches Gem Quality (better odds for every gem) and, from ${EXTRA_CHANCE_QUALITY}, buys an Extra Chance at one kind's Perfect gem or a slate.</li>
   <li class="mouse-keys"><b>Tab</b> switches between the Miner and the Mine. Pan with the arrow keys, the screen edges or a right or middle drag, zoom with the wheel. <b>Home</b> or <b>F1</b> shows your field, <b>F2</b> the next one; the ranking's rows show theirs.</li>
@@ -53,6 +55,7 @@ export class GemMode extends LtwMode {
     this.actions.cancel = () => { cancel(); if (this.view) this.view.aim = null; };
   }
   get fxGem() { return true; }   // (the effects of a Gem TD field: no lives, the map's floating texts)
+  isTower(o) { return !!(o && o.def.class); }   // (its defs have a class, not upgrades)
   // -zoom N (the map's chat command): the view's distance as WC3's camera's, the default zoom for 1650
   zoomTo(n) {
     if (!(n > 0)) return;
@@ -109,6 +112,7 @@ export class GemMode extends LtwMode {
   // ---------------------------------------------------------------- the card's buttons
   runCell(c) {
     const v = this.view, h = this.hud;
+    if (c.ops) return this.groupOrder({ ...c.order, ops: c.ops });
     if (c.op) {
       const op = c.op;
       return this.cmd(op).then((r) => {
@@ -165,7 +169,7 @@ export class GemMode extends LtwMode {
         this.view.sel = { slot: this.me, o: aim.tower };
       });
     }
-    this.session.command({ type: 'place', c: h.c, r: h.r }).then((r) => {
+    this.send({ type: 'place', c: h.c, r: h.r }).then((r) => {
       if (!this.active) return;
       if (!r.ok) { this.hud.error(r.why); if (r.why === 'Not enough lumber.') this.actions.cancel(); return; }
       const p = this.world.players[this.me];
@@ -208,6 +212,7 @@ export class GemMode extends LtwMode {
   }
   // the selection stays on the live tower (a choice, an upgrade or a Combine Special replaces it) or creep
   resolveSelection() {
+    if (this.resolveGroup()) return;
     const s = this.view.sel;
     if (!s) return;
     const f = this.world.fields[s.slot];
@@ -226,7 +231,7 @@ export class GemMode extends LtwMode {
     if (!f) return;
     const v = this.view;
     for (const e of f.events) {
-      if (e.type === 'replace' && v.sel && v.sel.o === e.old) v.sel.o = e.tower;
+      if (e.type === 'replace') v.sel = replaced(v.sel, e.old, e.tower);
       else if (e.type === 'swap' || e.type === 'swapCancelled') { if (v.aim && v.aim.kind === 'swap') { v.aim = null; this.hud.hint(''); } }
       this.hud.fieldEvent(e);
     }

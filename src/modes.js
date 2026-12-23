@@ -11,13 +11,13 @@
 //
 //   createMatch('ttw', { slots, seed, rules: 'ttw' })                 -> a TtwMatch: Tropical Tower Wars' own rules
 //                                                                        (src/ttw/)
-import { LtwMatch } from './match.js?v=81e39cbc57a8';
-import { GemMatch } from './gemtd/match.js?v=81e39cbc57a8';
-import { Bot } from './bot.js?v=81e39cbc57a8';
-import { GemBot } from './gemtd/bot.js?v=81e39cbc57a8';
-import { TtwMatch } from './ttw/match.js?v=81e39cbc57a8';
-import { TtwBot } from './ttw/bot.js?v=81e39cbc57a8';
-import { isMapId } from './maps.js?v=81e39cbc57a8';
+import { LtwMatch } from './match.js?v=699a447cb7ee';
+import { GemMatch } from './gemtd/match.js?v=699a447cb7ee';
+import { Bot } from './bot.js?v=699a447cb7ee';
+import { GemBot } from './gemtd/bot.js?v=699a447cb7ee';
+import { TtwMatch } from './ttw/match.js?v=699a447cb7ee';
+import { TtwBot } from './ttw/bot.js?v=699a447cb7ee';
+import { isMapId } from './maps.js?v=699a447cb7ee';
 
 // The match classes, by rule set.
 export const MATCH_CLASSES = Object.freeze({ ltw: LtwMatch, gemtd: GemMatch, ttw: TtwMatch });

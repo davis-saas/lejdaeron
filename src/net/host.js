@@ -24,18 +24,18 @@
 // Tropical Tower Wars' own rules (rules: 'ttw' on its map; Phase 11): the lanes are the two halves by team (laneIds), a
 // player's home lane is their team's half (homeOf), whose events always come; the OWN block (the rounds, the teams, the
 // players, src/net/ttw.js) is in place of the board's, and the enemy's half goes out only while no fog masks it.
-import { STEP, TPS, PREP_TIME, PREP_MAX } from '../match.js?v=81e39cbc57a8';
-import { createMatch, createBot, rulesFor } from '../modes.js?v=81e39cbc57a8';
-import { LTW_COLORS, LTW_RULES } from '../data/ltw.js?v=81e39cbc57a8';
-import { isMapId, mapPlayers, MAP_NAMES } from '../maps.js?v=81e39cbc57a8';
-import * as P from './protocol.js?v=81e39cbc57a8';
-import { defKey } from '../defs.js?v=81e39cbc57a8';
-import * as CFG from './config.js?v=81e39cbc57a8';
-import { NONCE_RE } from './auth.js?v=81e39cbc57a8';
-import { gemTowerSig, writeGemTower, gemTowerStat, writeGemBlock } from './gem.js?v=81e39cbc57a8';
-import { ttwTowerSig, writeTtwTower, writeTtwBlock, ttwHidden, packTtwEvent, ttwEventFor } from './ttw.js?v=81e39cbc57a8';
-import { TTW_MAP } from '../data/ttw.js?v=81e39cbc57a8';
-import { TTW_DIFFICULTY } from '../ttw/bot.js?v=81e39cbc57a8';
+import { STEP, TPS, PREP_TIME, PREP_MAX } from '../match.js?v=699a447cb7ee';
+import { createMatch, createBot, rulesFor } from '../modes.js?v=699a447cb7ee';
+import { LTW_COLORS, LTW_RULES } from '../data/ltw.js?v=699a447cb7ee';
+import { isMapId, mapPlayers, MAP_NAMES } from '../maps.js?v=699a447cb7ee';
+import * as P from './protocol.js?v=699a447cb7ee';
+import { defKey } from '../defs.js?v=699a447cb7ee';
+import * as CFG from './config.js?v=699a447cb7ee';
+import { NONCE_RE } from './auth.js?v=699a447cb7ee';
+import { gemTowerSig, writeGemTower, gemTowerStat, writeGemBlock } from './gem.js?v=699a447cb7ee';
+import { ttwTowerSig, writeTtwTower, writeTtwBlock, ttwHidden, packTtwEvent, ttwEventFor } from './ttw.js?v=699a447cb7ee';
+import { TTW_MAP } from '../data/ttw.js?v=699a447cb7ee';
+import { TTW_DIFFICULTY } from '../ttw/bot.js?v=699a447cb7ee';
 
 const { C, H, F, LB, CM, CF, EV } = P;
 export const LOCAL = 'local';

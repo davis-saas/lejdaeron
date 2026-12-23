@@ -19,19 +19,22 @@
 //     the best of the new tower's upgrade chain it can reach; it upgrades its shrines and spends
 //     a round's unused lumber on a boss; (insane) thinks faster, reacts more to leaks, and once the other team's defence
 //     is full sends what brings the most hit points against it.
+// Its orders go through a pair of hands (src/bot_hands.js): think() keeps its accounts every cfg.think seconds, then
+// nextPress() names one order at a time, as fast as a person of its level could give them, until nothing is left to do.
 // Deterministic: its decisions follow the match clock and its own seeded generator. Uses only match commands.
 //
 //   const b = new TtwBot(match, slot, 'normal', { race: 'ThePure' });   // after every match.step(dt): b.tick(dt)
-import { MAP_LAYOUTS } from '../data/maps.js?v=81e39cbc57a8';
-import { BOT_PLANS } from '../bot_plans.js?v=81e39cbc57a8';
-import { TTW_RULES, TTW_SHRINES, TTW_AREAS, TTW_MAP, TTW_TERRAIN } from '../data/ttw.js?v=81e39cbc57a8';
-import { TPS } from '../match_base.js?v=81e39cbc57a8';
-import { TTW_RACE_UNITS, TTW_RESEARCHES } from '../data/ttw_races.js?v=81e39cbc57a8';
-import { towerDef, researchCost, researchBonus, raceOf, TTW_READY_RACES } from '../data/ttw_defs.js?v=81e39cbc57a8';
-import { typeFactor, armorFactor, avgDamage } from '../field.js?v=81e39cbc57a8';
-import { TTW_FIELD_RULES } from '../field_rules.js?v=81e39cbc57a8';
-import { mulberry32 } from '../rng.js?v=81e39cbc57a8';
-import { onShrine } from './races.js?v=81e39cbc57a8';
+import { MAP_LAYOUTS } from '../data/maps.js?v=699a447cb7ee';
+import { BOT_PLANS } from '../bot_plans.js?v=699a447cb7ee';
+import { TTW_RULES, TTW_SHRINES, TTW_AREAS, TTW_MAP, TTW_TERRAIN } from '../data/ttw.js?v=699a447cb7ee';
+import { TPS } from '../match_base.js?v=699a447cb7ee';
+import { TTW_RACE_UNITS, TTW_RESEARCHES } from '../data/ttw_races.js?v=699a447cb7ee';
+import { towerDef, researchCost, researchBonus, raceOf, TTW_READY_RACES } from '../data/ttw_defs.js?v=699a447cb7ee';
+import { typeFactor, armorFactor, avgDamage } from '../field.js?v=699a447cb7ee';
+import { TTW_FIELD_RULES } from '../field_rules.js?v=699a447cb7ee';
+import { mulberry32 } from '../rng.js?v=699a447cb7ee';
+import { BotHands } from '../bot_hands.js?v=699a447cb7ee';
+import { onShrine } from './races.js?v=699a447cb7ee';
 
 const R = TTW_RULES;
 // the middle areas: their exit is the ship
@@ -47,13 +50,13 @@ const TTW_AREAS_MIDDLE = new Set(TTW_AREAS.filter(a => a.exit === TTW_MAP.teams[
 // upgrades its shrines by hand; boss: spends a round's unused lumber on a boss; pressure: once the other
 // team's towers are worth this share of the most their food allows (their defence can grow no more), a send is
 // weighed by the hit points it brings against their towers (their armour and attack types, the mana shield) instead
-// of the income it adds (0: never); actions: commands per decision.
+// of the income it adds (0: never). How fast it gives orders: src/bot_hands.js.
 export const TTW_DIFFICULTY = Object.freeze({
-  easy: Object.freeze({ think: 1.5, share: 0.3, middle: 0, adapt: 0, walls: 10, grow: 0, armour: false, replace: false, plan: false, save: 0, shrine: false, boss: false, pressure: 0, actions: 2 }),
-  normal: Object.freeze({ think: 0.8, share: 0.45, middle: 0.1, adapt: 0.02, walls: 14, grow: 1.3, armour: false, replace: true, plan: true, save: 0, shrine: true, boss: true, pressure: 0, actions: 3 }),
+  easy: Object.freeze({ think: 1.5, share: 0.3, middle: 0, adapt: 0, walls: 10, grow: 0, armour: false, replace: false, plan: false, save: 0, shrine: false, boss: false, pressure: 0 }),
+  normal: Object.freeze({ think: 0.8, share: 0.45, middle: 0.1, adapt: 0.02, walls: 14, grow: 1.3, armour: false, replace: true, plan: true, save: 0, shrine: true, boss: true, pressure: 0 }),
   // between normal and insane (the owner's choice, 2026-12-22; insane is what hard was until then)
-  hard: Object.freeze({ think: 0.6, share: 0.435, middle: 0.1, adapt: 0.025, walls: 15, grow: 1.4, armour: true, replace: true, plan: true, save: 0, shrine: true, boss: true, pressure: 0, actions: 3 }),
-  insane: Object.freeze({ think: 0.4, share: 0.42, middle: 0.1, adapt: 0.03, walls: 16, grow: 1.5, armour: true, replace: true, plan: true, save: 1.5, shrine: true, boss: true, pressure: 0.9, actions: 4 }),
+  hard: Object.freeze({ think: 0.6, share: 0.435, middle: 0.1, adapt: 0.025, walls: 15, grow: 1.4, armour: true, replace: true, plan: true, save: 0, shrine: true, boss: true, pressure: 0 }),
+  insane: Object.freeze({ think: 0.4, share: 0.42, middle: 0.1, adapt: 0.03, walls: 16, grow: 1.5, armour: true, replace: true, plan: true, save: 1.5, shrine: true, boss: true, pressure: 0.9 }),
 });
 const SHARE_MAX = 0.9;
 const DECAY = 1 / 90;           // the share's extra falls by this part per second
@@ -125,9 +128,13 @@ export class TtwBot {
     this.f = match.fields[p.team];
     this.plan = planTiles(slot);
     this.extra = null;                 // the plan's tiles, then the area's other build tiles (made on first use)
+    this.hands = new BotHands(match, this.difficulty, Math.imul(match.seed >>> 0, 37) + slot, (op) => this.cmd(op));
     this.nextThink = 0.5 + this.cfg.think * this.rng();
+    this.thoughtAt = null; this.idle = true;   // the time of its last decision; nothing left to do until the next
+    this.inRow = 0; this.spent = 0; this.shrinesOpen = false; this.round = match.round;  // defence orders in a row; the gold its last order took; whether it has seen the race shrines open; the round it has seen
     this.extraShare = 0; this.lastPassed = 0;
-    this.defBank = 0; this.lastGold = null;   // the gold kept for the defence; the gold after its last decision
+    this.defBank = 0; this.lastGold = null;   // the gold kept for the defence; the gold it has shared out so far (credit())
+    this.share = this.cfg.share; this.cap = Infinity;   // the defence's share of what it earns and the most it keeps, from the last decision
     this.seen = new Map();             // armour key -> weight of the creeps seen in the half
     this.seenTop = 0;                  // the highest creep id seen
     this.pending = null;               // { tile: [c, r], unit } a sale in progress for a replacement
@@ -140,12 +147,15 @@ export class TtwBot {
     if (m.phase === 'over') return;
     const p = m.player(this.slot);
     if (!p || !p.playing) return;
-    if (m.time < this.nextThink) return;
-    this.nextThink = m.time + this.cfg.think;
-    this.think(p);
+    if (!this.shrinesOpen && m.time >= R.pick.from) { this.shrinesOpen = true; this.hands.notice(); }
+    if (m.round !== this.round) { this.round = m.round; this.hands.notice(); }   // it has to see that a round has begun (its income, the new stock)
+    if (m.time >= this.nextThink) { this.nextThink = m.time + this.cfg.think; this.think(p); this.idle = false; }
+    if (!this.idle) this.idle = !this.hands.tick(() => this.nextPress(p));
   }
   cmd(op) {
-    const r = this.m.command(this.slot, op);
+    const p = this.m.players[this.slot], gold = p.gold, r = this.m.command(this.slot, op);
+    this.spent = Math.max(0, gold - p.gold);
+    if (this.lastGold !== null) this.lastGold -= gold - p.gold;   // what it spends is not what it earns (credit())
     if (!r.ok) this.stats.refused++;
     return r;
   }
@@ -221,47 +231,58 @@ export class TtwBot {
   }
 
   // ---------- one decision ----------
+  // Its accounts, every cfg.think seconds.
   think(p) {
-    const m = this.m, cfg = this.cfg;
-    if (!p.race) { if (m.time >= R.pick.from) this.pickRace(); this.lastGold = p.gold; return; }
+    const m = this.m, cfg = this.cfg, dt = this.thoughtAt === null ? 0 : m.time - this.thoughtAt;
+    this.thoughtAt = m.time;
+    if (!p.race) { this.lastGold = p.gold; return; }
     this.observe();
     // the defence's share of what it earns: more after creeps walked out of its area alive
     const passed = this.f.passed[this.area] || 0;
     if (passed > this.lastPassed) { this.extraShare += cfg.adapt * (passed - this.lastPassed); this.lastPassed = passed; }
-    this.extraShare = Math.max(0, this.extraShare * (1 - DECAY * cfg.think));
+    this.extraShare = Math.max(0, this.extraShare * (1 - DECAY * dt));
     const mid = TTW_AREAS_MIDDLE.has(this.area) ? cfg.middle : 0;
-    const share = Math.min(SHARE_MAX, cfg.share + mid + this.extraShare);
-    const gained = this.lastGold === null ? p.gold : Math.max(0, p.gold - this.lastGold);
-    this.defBank = Math.min(p.gold, this.bankCap(p), this.defBank + gained * share);
+    this.share = Math.min(SHARE_MAX, cfg.share + mid + this.extraShare);
+    this.cap = this.bankCap(p);
+    this.credit(p);
     this.urgent = this.extraShare > 0.1;
-    let acts = cfg.actions;
-    if (this.pending) acts -= this.spend(p, () => this.finishReplace(p)) ? 1 : 0;
-    // the walls first
-    const wall = this.wallUnit(p);
-    while (wall && acts > 0 && this.myTowers().length < cfg.walls && p.gold >= wall.cost) {
-      if (!this.spend(p, () => this.buildAt(wall.id, this.plan))) break;
-      acts--;
-    }
-    // the defence from its bank
-    while (acts > 0 && this.spend(p, () => this.defend(p))) acts--;
-    if (cfg.shrine) this.shrines(p);
-    // the sends from the rest
-    while (acts > 0) {
-      const id = this.pickSend(p, p.gold - this.defBank);
-      if (!id) break;
-      if (!this.cmd({ type: 'send', unit: id }).ok) break;
-      this.stats.sent++; acts--;
-    }
     // gold the sends cannot use (no lumber, nothing in stock) goes to the defence
-    if (p.lumber < 1) this.defBank = Math.min(p.gold, this.bankCap(p));
+    if (p.lumber < 1) this.defBank = Math.min(p.gold, this.cap);
+  }
+  // Puts the defence's share of the gold earned since the last time into its bank: at every decision and before every
+  // order, so a send never takes the defence's part of an income that came in between two decisions.
+  credit(p) {
+    const gained = this.lastGold === null ? p.gold : Math.max(0, p.gold - this.lastGold);
+    this.defBank = Math.min(p.gold, this.cap, this.defBank + gained * this.share);
     this.lastGold = p.gold;
+  }
+  // What the hands do next, or null: the race, a sold tower's replacement, the walls, the defence from its bank, the
+  // shrines, the sends from the rest. After a few defence orders in a row a send gets its turn (unless creeps are
+  // walking out of its area), so the round's lumber is used while the defence has a lot to buy.
+  nextPress(p) {
+    const m = this.m, cfg = this.cfg;
+    if (!p.race) return m.time >= R.pick.from ? this.pickRace() : null;
+    this.credit(p);
+    let x = this.pending ? this.finishReplace(p) : null;
+    if (x) return this.charged(x);
+    const wall = this.myTowers().length < cfg.walls ? this.wallUnit(p) : null;
+    if (wall && p.gold >= wall.cost && (x = this.buildAt(wall.id, this.plan))) return this.charged(x);
+    if (this.inRow >= 3 && !this.urgent && (x = this.nextSend(p))) return x;
+    if ((x = this.defend(p))) return this.charged(x);
+    if (cfg.shrine && (x = this.shrines(p))) return x;
+    return this.nextSend(p);
+  }
+  nextSend(p) {
+    const it = this.pickSend(p, p.gold - this.defBank);
+    return it && { op: { type: 'send', unit: it.id }, ok: () => !this.m.whyNotSend(this.slot, it.id),
+      done: (r) => { this.inRow = 0; if (r.ok) { this.stats.sent++; if (it.kind === 'boss') this.stats.bosses++; } } };
   }
   // Its race: the one it was given if the shrines offer it, else a seeded one they offer.
   pickRace() {
     const m = this.m, taken = (r) => !onShrine(m, this.slot, r);
     let race = this.race && raceOf(this.race) && !taken(this.race) ? this.race : null;
     if (!race) { const free = TTW_READY_RACES.filter(r => !taken(r)); race = free.length ? free[Math.floor(this.rng() * free.length)] : null; }
-    if (race) this.cmd({ type: 'pick', race });
+    return race && { op: { type: 'pick', race }, ok: () => !taken(race) };
   }
   // The most the defence keeps: twice its dearest next step (a tower or a research); more would only hold back sends.
   bankCap(p) {
@@ -274,12 +295,11 @@ export class TtwBot {
     }
     return 2 * most;
   }
-  // Runs a defence action; what it cost comes out of the defence's bank.
-  spend(p, fn) {
-    const before = p.gold;
-    const ok = fn();
-    if (ok) this.defBank = Math.max(0, this.defBank - Math.max(0, before - p.gold));
-    return ok;
+  // A defence order: what it costs comes out of the defence's bank.
+  charged(x) {
+    const done = x.done;
+    x.done = (r) => { this.inRow++; if (r.ok) this.defBank = Math.max(0, this.defBank - this.spent); if (done) done(r); };
+    return x;
   }
   // The other team's towers: their damage per second by attack type (what a send has to walk through).
   // Also how full their defence is: their towers' worth against the most their food allows.
@@ -309,7 +329,7 @@ export class TtwBot {
   pickSend(p, budget) {
     const m = this.m, cfg = this.cfg;
     const roundLeft = m.nextRound / TPS - m.time;
-    let best = null, bs = -1, bossy = false;
+    let best = null, bs = -1;
     if (cfg.pressure > 0 && (!this.foes || m.time - this.foesAt > 10)) this.readFoes();
     const late = cfg.pressure > 0 && this.foesFull >= cfg.pressure;
     for (const it of m.shop(this.slot)) {
@@ -318,24 +338,24 @@ export class TtwBot {
       // (late: for what it uses of the round's gold budget and lumber, whichever binds)
       const s = late ? this.toughness(it.def) / Math.max(it.gold / Math.max(1, budget), it.limit / Math.max(1, p.lumber)) + it.def.income * 1e-9
         : it.def.income / it.limit + it.def.income / it.gold * 1e-3;
-      if (s > bs) { bs = s; best = it.id; bossy = it.kind === 'boss'; }
+      if (s > bs) { bs = s; best = it; }
     }
-    if (bossy) this.stats.bosses++;
     return best;
   }
   shrines(p) {
     const m = this.m;
     const next = TTW_SHRINES.creep.levels[p.shrine.creep];
     if (next && !p.upgrading.creep && p.shrine.creep === 1 && p.income > 1800 && p.gold - this.defBank >= next.gold + 500) {
-      if (this.cmd({ type: 'upgradeShrine', shrine: 'creep' }).ok) this.stats.shrine++;
+      return { op: { type: 'upgradeShrine', shrine: 'creep' }, done: (r) => { if (r.ok) this.stats.shrine++; } };
     }
     const nb = TTW_SHRINES.boss.levels[p.shrine.boss];
     if (nb && !p.upgrading.boss && nb.requires.every(q => m.round >= q.round) && p.gold - this.defBank >= nb.gold * 3) {
-      if (this.cmd({ type: 'upgradeShrine', shrine: 'boss' }).ok) this.stats.shrine++;
+      return { op: { type: 'upgradeShrine', shrine: 'boss' }, done: (r) => { if (r.ok) this.stats.shrine++; } };
     }
+    return null;
   }
-  // One defence action: the population building, a step of the race tree (normal and up) or a tower (easy), a
-  // replacement. False when none was possible.
+  // The next defence order: the population building, a step of the race tree (normal and up) or a tower (easy), a
+  // replacement. Null (or false) when there is none.
   defend(p) {
     const m = this.m, cfg = this.cfg;
     const mine = this.myTowers();
@@ -343,7 +363,8 @@ export class TtwBot {
     const bank = Math.min(p.gold, this.defBank);
     const pop = cfg.plan ? this.popUnit() : null;
     if (pop && !mine.some(t => t.def.id === pop.id) && mine.length >= cfg.walls && bank >= pop.cost && foodLeft < 6) {
-      if (this.buildAt(pop.id, this.spotsAll())) return true;
+      const x = this.buildAt(pop.id, this.spotsAll());
+      if (x) return x;
     }
     const towers = this.buildable(p).filter(d => !d.noAttack);
     // past half its food a new tower must be worth more than its towers' average (it saves for one meanwhile)
@@ -366,14 +387,22 @@ export class TtwBot {
     const refund = Math.floor(weak.sellValue);
     const d = this.bestTower(towers.filter(x => x.cost >= Math.max(least, REPLACE_RATIO * weak.def.registeredCost)), bank + refund, true);
     if (!d) return false;
-    if (!this.cmd({ type: 'sell', tower: weak.id }).ok) return false;
-    this.pending = { tile: [weak.c + this.f.C0, weak.r + this.f.R0], unit: d.id, at: m.time };
-    this.stats.sold++;
-    return true;
+    return this.sellFor(weak, d.id);
+  }
+  // Sells tower t; `unit` goes on its tile once it is gone (finishReplace).
+  sellFor(t, unit) {
+    return { op: { type: 'sell', tower: t.id }, ok: () => !this.pending && !t.removed && !this.m.players[this.slot].sales.some(x => x.tower === t), done: (r) => {
+      if (!r.ok) return;
+      this.pending = { tile: [t.c + this.f.C0, t.r + this.f.R0], unit, at: this.m.time };
+      this.stats.sold++;
+    } };
+  }
+  upgradeTo(t, unit) {
+    return { op: { type: 'upgrade', tower: t.id, unit }, ok: () => { const p = this.m.players[this.slot]; return !t.removed && !t.building && !this.missing(p, unit).length && p.gold >= towerDef(unit, p.have).cost; } };
   }
   // The race tree by value per gold (see the header): the steps it could take now or by building what they need
-  // first, each worth what it adds to the defence. Takes the best it can pay for (true), waits (false), or finds
-  // none (null: full food, the caller may replace a tower).
+  // first, each worth what it adds to the defence. The order for the best it can pay for, false (it waits), or null
+  // (no step at all: full food, the caller may replace a tower).
   step(p, mine, foodLeft, bank, least) {
     const m = this.m, race = this.raceDef(), have = p.have;
     const cur = new Map();
@@ -406,10 +435,7 @@ export class TtwBot {
     // builds unit k: on a free tile, or at full food on the weakest tower's tile once it is sold
     const place = (k) => {
       if (foodLeft >= (towerDef(k).food || 0)) return this.buildAt(k, spots());
-      if (!weak || !this.cmd({ type: 'sell', tower: weak.id }).ok) return false;
-      this.pending = { tile: [weak.c + this.f.C0, weak.r + this.f.R0], unit: k, at: m.time };
-      this.stats.sold++;
-      return true;
+      return weak ? this.sellFor(weak, k) : null;
     };
     const roomFor = (n) => foodLeft >= n || !!weak;
     // the units something needs: their cost and the first step toward them (a build; the upgrade of a finished tower
@@ -425,7 +451,7 @@ export class TtwBot {
         c += towerDef(k, have).cost;
         if (raw.how.includes('build')) { first ??= () => place(k); continue; }
         const t = mine.find(x => !x.building && x.def.upgrades && x.def.upgrades.includes(k) && !p.sales.some(y => y.tower === x));
-        if (t) { first ??= () => this.cmd({ type: 'upgrade', tower: t.id, unit: k }).ok; continue; }
+        if (t) { first ??= () => this.upgradeTo(t, k); continue; }
         const q = raw.from.length ? reqCost([raw.from[0]], depth + 1) : null;
         if (!q) return null;
         c += q.cost; first ??= q.first;
@@ -450,7 +476,7 @@ export class TtwBot {
         if (!race.units.includes(y) || !limitOk(y)) continue;
         const d = towerDef(y, have), miss = this.missing(p, y);
         const gain = this.worth(d, team, t.bonus ? t.bonus.atkSpeed || 0 : 0) - cur.get(t) + gainOf({ [y]: 1 });
-        if (!miss.length) add(d.cost, gain, () => this.cmd({ type: 'upgrade', tower: t.id, unit: y }).ok);
+        if (!miss.length) add(d.cost, gain, () => this.upgradeTo(t, y));
         else { const q = reqCost(miss); if (q && roomFor(miss.length)) add(d.cost + q.cost, gain, q.first); }
       }
     }
@@ -462,12 +488,7 @@ export class TtwBot {
         const chain = (id, cost, depth, root) => {
           const d = towerDef(id, have), total = cost + d.cost;
           if (!d.noAttack && total >= Math.max(least, REPLACE_RATIO * weak.def.registeredCost)) {
-            add(Math.max(1, total - refund), this.worth(d, team) - cur.get(weak), () => {
-              if (p.gold < towerDef(root, have).cost - refund || !this.cmd({ type: 'sell', tower: weak.id }).ok) return false;
-              this.pending = { tile: [weak.c + this.f.C0, weak.r + this.f.R0], unit: root, at: m.time };
-              this.stats.sold++;
-              return true;
-            });
+            add(Math.max(1, total - refund), this.worth(d, team) - cur.get(weak), () => (p.gold < towerDef(root, have).cost - refund ? null : this.sellFor(weak, root)));
           }
           if (depth < 4) for (const y of d.upgrades || []) if (race.units.includes(y) && limitOk(y) && !this.missing(p, y).length) chain(y, total, depth + 1, root);
         };
@@ -483,7 +504,7 @@ export class TtwBot {
       if (!c || lv > c.levels || (R.requires || []).some(k => !(have[k] > 0))) continue;
       if (!R.researchedAt.includes('h019') && !mine.some(t => !t.building && R.researchedAt.includes(t.def.id))) continue;
       const techs = { ...p.techs, [id]: lv };
-      add(c.gold, gainOf({ [id]: lv }, techs), () => { const ok = this.cmd({ type: 'research', id }).ok; if (ok) this.stats.researched++; return ok; });
+      add(c.gold, gainOf({ [id]: lv }, techs), () => ({ op: { type: 'research', id }, ok: () => p.gold >= c.gold && !p.research, done: (r) => { if (r.ok) this.stats.researched++; } }));
     }
     if (!cands.length) return null;
     // value per gold while food is left; at full food the food binds, so the most value a step adds
@@ -492,7 +513,7 @@ export class TtwBot {
     const best = cands[0], can = cands.find(c => c.cost <= bank);
     if (!can) return false;
     if (this.cfg.save && can !== best && key(best) > this.cfg.save * key(can) && !this.urgent && best.cost <= this.bankCap(p)) return false;
-    return can.act();
+    return can.act() || false;
   }
   // The strongest tower it can pay for: the most worth for its cost among the two dearest it can afford (easy: the
   // dearest).
@@ -506,13 +527,12 @@ export class TtwBot {
   finishReplace(p) {
     const P = this.pending;
     const [c, r] = P.tile, [lc, lr] = this.f.localOf(c, r);
-    if (this.f.towerAt(lc, lr)) { if (this.m.time - P.at > 60) this.pending = null; return false; }   // still selling
-    const d = towerDef(P.unit, p.have);
-    if (p.gold < d.cost) { if (this.m.time - P.at > 60) this.pending = null; return false; }
-    const ok = this.cmd({ type: 'build', unit: P.unit, c, r }).ok;
-    if (ok) this.stats.built++;
-    if (ok || this.m.time - P.at > 60) this.pending = null;
-    return ok;
+    const late = this.m.time - P.at > 60;
+    if (this.f.towerAt(lc, lr) || p.gold < towerDef(P.unit, p.have).cost || this.m.whyNotBuild(this.slot, P.unit, c, r)) { if (late) this.pending = null; return null; }   // still selling, or not yet possible
+    return { op: { type: 'build', unit: P.unit, c, r }, ok: () => !this.m.whyNotBuild(this.slot, P.unit, c, r), done: (x) => {
+      if (x.ok) this.stats.built++;
+      if (x.ok || late) this.pending = null;
+    } };
   }
   // Every build tile of its area: the plan's first, then the rest in a seeded random order (a dragon's 700 to 1,200 range
   // covers most of an area from anywhere in it).
@@ -530,7 +550,7 @@ export class TtwBot {
     }
     return this.extra;
   }
-  // Builds `unit` on the first tile of `tiles` that is free, buildable for it and keeps every way open.
+  // The build of `unit` on the first tile of `tiles` that is free, buildable for it and keeps every way open; null if none.
   buildAt(unit, tiles) {
     const m = this.m, f = this.f;
     for (const [c, r] of tiles) {
@@ -540,11 +560,11 @@ export class TtwBot {
       if ((this.refusedAt.get(k) || -1) > m.time) continue;
       if (f.creepOn(lc, lr)) { this.refusedAt.set(k, m.time + 2); continue; }
       if (!f.wayOpenWith(lc, lr)) { this.refusedAt.set(k, m.time + 30); continue; }
-      const res = this.cmd({ type: 'build', unit, c, r });
-      if (res.ok) { this.stats.built++; return true; }
-      this.refusedAt.set(k, m.time + 5);
-      return false;
+      const why = m.whyNotBuild(this.slot, unit, c, r);
+      if (why) return null;   // nothing to do with the tile: gold, food, a requirement
+      return { op: { type: 'build', unit, c, r }, ok: () => !m.whyNotBuild(this.slot, unit, c, r) && f.wayOpenWith(lc, lr),
+        done: (res) => { if (res.ok) this.stats.built++; else this.refusedAt.set(k, m.time + 5); } };
     }
-    return false;
+    return null;
   }
 }

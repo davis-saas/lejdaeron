@@ -14,12 +14,12 @@
 // attack-move and stop to hit towers (and, where their weapon allows, other players' creeps); creeps carry their auras,
 // regeneration, reincarnation, evasion, hardened skin and the Phoenix's death damage; move speed follows the WC3
 // gameplay constants (150 to 400).
-import { TOWERS, BUILD_ROOTS } from './data/towers.js?v=81e39cbc57a8';
-import { LTW_RULES, LTW_UNITS, LTW_TOWER_STATS, LTW_TECH, LTW_MESSAGES } from './data/ltw.js?v=81e39cbc57a8';
-import { Field, BUILD_TIME, TILE, isAirTarget, armorFactor } from './field.js?v=81e39cbc57a8';
-import { GridField, gridField, INF, NB } from './grid_field.js?v=81e39cbc57a8';
-import { LANE_LAYOUT } from './maps.js?v=81e39cbc57a8';
-import { defKey } from './defs.js?v=81e39cbc57a8';
+import { TOWERS, BUILD_ROOTS } from './data/towers.js?v=699a447cb7ee';
+import { LTW_RULES, LTW_UNITS, LTW_TOWER_STATS, LTW_TECH, LTW_MESSAGES } from './data/ltw.js?v=699a447cb7ee';
+import { Field, BUILD_TIME, TILE, isAirTarget, armorFactor } from './field.js?v=699a447cb7ee';
+import { GridField, gridField, INF, NB } from './grid_field.js?v=699a447cb7ee';
+import { LANE_LAYOUT } from './maps.js?v=699a447cb7ee';
+import { defKey } from './defs.js?v=699a447cb7ee';
 
 export { gridField, INF };
 

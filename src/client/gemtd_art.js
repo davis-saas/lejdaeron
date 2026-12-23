@@ -16,15 +16,15 @@
 //
 // GemRenderer is the world renderer (src/client/world.js) on the 8 Gem TD fields as GemMatch plays them (gemLayout),
 // with no tech areas, slates drawn under everything, the Swap's mark, and the Random Gem's ghost without a range.
-import { P, TK, sx, sy } from '../render.js?v=81e39cbc57a8';
-import { SIN, TOP, TILE } from '../level.js?v=81e39cbc57a8';
-import { LIGHT } from '../device.js?v=81e39cbc57a8';
-import { src } from '../assets.js?v=81e39cbc57a8';
-import { artKey } from '../defs.js?v=81e39cbc57a8';
-import { GEMTD_TOWERS, GEMTD_ROCK, GEMTD_LEVELS, GEMTD_BOSSES, GEMTD_FIELDS } from '../data/gemtd.js?v=81e39cbc57a8';
-import { GEMTD_TOWER_DEFS, GEMTD_ROCK_DEF, GEMTD_RANDOM_GEM_DEF } from '../data/gemtd_defs.js?v=81e39cbc57a8';
-import { gemLayout } from '../gemtd/field.js?v=81e39cbc57a8';
-import { WorldRenderer, worldPlan } from './world.js?v=81e39cbc57a8';
+import { P, TK, sx, sy } from '../render.js?v=699a447cb7ee';
+import { SIN, TOP, TILE } from '../level.js?v=699a447cb7ee';
+import { LIGHT } from '../device.js?v=699a447cb7ee';
+import { src } from '../assets.js?v=699a447cb7ee';
+import { artKey } from '../defs.js?v=699a447cb7ee';
+import { GEMTD_TOWERS, GEMTD_ROCK, GEMTD_LEVELS, GEMTD_BOSSES, GEMTD_FIELDS } from '../data/gemtd.js?v=699a447cb7ee';
+import { GEMTD_TOWER_DEFS, GEMTD_ROCK_DEF, GEMTD_RANDOM_GEM_DEF } from '../data/gemtd_defs.js?v=699a447cb7ee';
+import { gemLayout } from '../gemtd/field.js?v=699a447cb7ee';
+import { WorldRenderer, worldPlan } from './world.js?v=699a447cb7ee';
 
 const Q = LIGHT ? 1 : 1.5;                     // canvas px per manifest px of the placeholder sprites
 const SLATE_PICK = 1.1;                        // tiles from a slate's centre that pick it
@@ -278,7 +278,8 @@ export class GemRenderer extends WorldRenderer {
     this.auraRings(ctx, lane, vis, t);
     const mark = lane.swapFirst;
     if (mark && !mark.removed) this.selection(ctx, sx(mark.x), sy(mark.y), P * 0.52, '#5ad8ff', [5, 4]);
-    if (sel) {
+    if (sel && view.sel.group) this.groupRings(ctx, view.sel, vis);
+    else if (sel) {
       if (sel.def.class) this.selection(ctx, sx(sel.x), sy(sel.y), P * 0.5, sel.owner === view.me ? '#5aff4a' : '#ffd84a');
       else this.selection(ctx, sx(sel.x), sy(sel.y), P * (sel.def.flying ? 0.3 : 0.34), '#ff4a3a');
     }

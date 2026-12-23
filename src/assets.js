@@ -29,9 +29,9 @@
 // Sprite entries (towers, props, terrain sprites, icons, portraits) keep their v2 fields (page, sx, sy, w, h, ax, ay in
 // manifest px) and get img and ss, the base image and its scale, for the console's own drawings (src(m) below).
 // Animations (creeps, tower attacks and idles, effects, water glints) are drawn per frame through art.at(page, sx, sy).
-import { LIGHT, BASE_SET, UP_SET, UP_CAP, UP_AT, upgrades } from './device.js?v=81e39cbc57a8';
+import { LIGHT, BASE_SET, UP_SET, UP_CAP, UP_AT, upgrades } from './device.js?v=699a447cb7ee';
 
-export const BUILD = '81e39cbc57a8';
+export const BUILD = '699a447cb7ee';
 export const ROOT = 'assets/v2/';
 const V = BUILD || String(Date.now());
 const url = (path) => `${ROOT}${path}?v=${V}`;

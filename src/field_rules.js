@@ -4,9 +4,9 @@
 //
 //   new GridField({ ..., rules: GEMTD_FIELD_RULES })   a Gem TD field
 //   fieldRulesFor('ttw')                                -> TTW_FIELD_RULES
-import { DEFAULT_RULES } from './field.js?v=81e39cbc57a8';
-import { GEMTD_DAMAGE, GEMTD_ARMOR, GEMTD_MISC, GEMTD_RULES } from './data/gemtd.js?v=81e39cbc57a8';
-import { TTW_DAMAGE, TTW_ARMOR, TTW_CONSTANTS } from './data/ttw.js?v=81e39cbc57a8';
+import { DEFAULT_RULES } from './field.js?v=699a447cb7ee';
+import { GEMTD_DAMAGE, GEMTD_ARMOR, GEMTD_MISC, GEMTD_RULES } from './data/gemtd.js?v=699a447cb7ee';
+import { TTW_DAMAGE, TTW_ARMOR, TTW_CONSTANTS } from './data/ttw.js?v=699a447cb7ee';
 
 // The layer's fields from a map's gameplay constants ({ name: { value } }).
 function fromConstants(K) {

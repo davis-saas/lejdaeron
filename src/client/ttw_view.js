@@ -5,9 +5,9 @@
 // events translated the same way. The fog: the enemy's half is handed over empty (no towers, creeps, missiles or
 // events) while no Reveal or -fs lifts the mask (docs/SPEC-ttw.md section 1). In a local game the whole match runs in the
 // page, so only this view hides it; online the host does not send a masked half (src/net/ttw.js ttwHidden).
-import { TTW_MAP } from '../data/ttw.js?v=81e39cbc57a8';
-import { TTW_RACES } from '../data/ttw_races.js?v=81e39cbc57a8';
-import { artOf } from './ttw_art.js?v=81e39cbc57a8';
+import { TTW_MAP } from '../data/ttw.js?v=699a447cb7ee';
+import { TTW_RACES } from '../data/ttw_races.js?v=699a447cb7ee';
+import { artOf } from './ttw_art.js?v=699a447cb7ee';
 
 const defProxies = new WeakMap();
 // A TTW def with the art key of its TTW sprite (ttw_art.js), and an upgrades list (the screen's mark of a tower).
